@@ -126,7 +126,7 @@ consistent without anyone having to remember them.
 > carrying too much bespoke CSS, and it was flagging correctly — this component genuinely is that.
 > If a *second* component approaches the ceiling, question that component rather than raising it
 > again. The full reasoning, including the alternatives that lost, is
-> [ADR-0005](docs/adr/0005-bespoke-whats-new-modal-as-a-primeng-exception.md).
+> [ADR-0007](docs/adr/0007-bespoke-whats-new-modal.md).
 >
 > **Motion.** The stylesheet's seven `@keyframes` are covered by a
 > `@media (prefers-reduced-motion: reduce)` block: entrances are dropped so the panel appears

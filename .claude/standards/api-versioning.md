@@ -1,35 +1,63 @@
-# Standard: API Versioning (client rule)
+# Standard: API Versioning
 
-The frontend calls versioned API paths only. How the server implements versioning,
-deprecation, or content negotiation is out of scope here — this is the client-side rule.
+All public APIs are versioned. Contracts never break silently.
 
 ## Rules
 
-- **The app calls versioned endpoints only:**
+- **Every public API endpoint is versioned.** No unversioned public route ships.
+- **URL-based versioning is the default:**
   ```
   /api/v1/items
   /api/v1/items/{id}
   ```
-  No service in `libs/data-access/api-client` calls an unversioned path.
-- **Types and clients are generated against a specific version's OpenAPI document.**
-  `npm run generate:api` targets one version at a time; if the backend publishes `v1` and `v2`
-  side by side, regenerating for `v2` is a deliberate, reviewed change — not an accidental
-  drift.
-- **A breaking upstream change means a coordinated version bump, not a silent adaptation.** If
-  the API introduces `/api/v2/...` for a breaking change, migrating the frontend to it is its
-  own tracked piece of work: regenerate types, update every call site, and verify behaviour
-  end-to-end before removing the `v1` code paths.
-- **Deprecation headers are surfaced, not ignored.** If a response carries `Deprecation` /
-  `Sunset` headers, treat that as a signal to schedule the migration — do not wait for the
-  endpoint to disappear.
-- **Never hand-roll a version string into a URL.** The version segment comes from the generated
-  client's base path / service configuration, in one place, so bumping it is a one-line change.
+- **Breaking changes go to a new major version** (`/api/v2/...`). A breaking change is any
+  change that could make an existing, compliant client fail: removing or renaming a field,
+  tightening validation, changing a type, changing status-code semantics, or changing the auth
+  requirement.
+- **Never break an existing contract silently.** Additive, backward-compatible changes (a new
+  optional field, a new endpoint) may stay within the current version.
+- **OpenAPI exposes versioned groups** — one document group per version (`v1`, `v2`) — so the
+  frontend generator targets a specific version.
+- **The frontend consumes versioned endpoints only.** No calls to unversioned paths.
+- **Deprecation, not deletion:** a superseded version is marked `deprecated: true` in OpenAPI
+  and kept for an agreed window before removal, with `Deprecation` / `Sunset` headers emitted
+  (see [`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md)).
+- **Any endpoint published to an external consumer is a contract.** Treat a change to it as
+  breaking by default, bump the version, and coordinate the cutover — record the decision as
+  an ADR in `docs/adr/`.
+
+## Implementation (ASP.NET Core)
+
+- Use `Asp.Versioning.Mvc` + `Asp.Versioning.Mvc.ApiExplorer`.
+- Controllers declare their version and route:
+  ```csharp
+  [ApiController]
+  [ApiVersion("1.0")]
+  [Route("api/v{version:apiVersion}/items")]
+  public sealed class ItemsController : ControllerBase { /* ... */ }
+  ```
+- Configure:
+  ```csharp
+  builder.Services
+      .AddApiVersioning(o =>
+      {
+          o.DefaultApiVersion = new ApiVersion(1, 0);
+          o.AssumeDefaultVersionWhenUnspecified = false;
+          o.ReportApiVersions = true;
+      })
+      .AddApiExplorer(o =>
+      {
+          o.GroupNameFormat = "'v'VVV";
+          o.SubstituteApiVersionInUrl = true;
+      });
+  ```
+- `ReportApiVersions = true` emits the `api-supported-versions` /
+  `api-deprecated-versions` headers.
 
 ## Naming
 
-Resource names in the paths the client calls are plural and kebab-case: `items`,
-`item-categories` — matching whatever the API publishes.
+Resource names are plural and kebab-case: `items`, `item-categories`.
 
 ## Related
 
-[`api-response-format.md`](api-response-format.md) · [`angular.md`](angular.md)
+[`api-response-format.md`](api-response-format.md) · [`swagger-openapi.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/swagger-openapi.md) · [`api-design.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/api-design.md)

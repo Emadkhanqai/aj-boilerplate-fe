@@ -4,7 +4,7 @@
 
 # Agentic Angular Boilerplate
 
-**An Angular 21 + Nx + PrimeNG front end that ships with its own engineering guardrails.**
+**An Angular 21 + Nx + PrimeNG front end, and the nginx gateway that signs it in.**
 
 [![Angular](https://img.shields.io/badge/Angular-21-DD0031?logo=angular&logoColor=white)](https://angular.dev/)
 [![Nx](https://img.shields.io/badge/Nx-monorepo-143055?logo=nx&logoColor=white)](https://nx.dev/)
@@ -19,249 +19,174 @@
 
 ## What this is
 
-Most Angular "starter templates" give you a folder structure and leave the hard parts — library
-boundaries that actually hold, an API contract the client can trust, accessible components, a
-quality gate that blocks bad merges — as an exercise. This one ships those parts working, with a
-single sample feature proving the whole path end to end.
+1. An **Angular 21 + Nx + PrimeNG** workspace with enforced library boundaries, accessible
+   components and a quality gate, plus a sample feature proving the whole path end to end.
+2. An **API client whose types are generated** from the API's OpenAPI document. Hand-written server
+   types are a bug.
+3. The **web container**: the SPA served by nginx, and (with `AUTH_PROVIDER=embedded`) the
+   **gateway** that checks the browser's session cookie with the Auth service and injects the
+   API's JWT. **The browser never holds a token.**
+4. The administration screens an Auth-service installation needs: **Users & roles**, **Sign-in
+   history** and a **portal switcher**, all behind the `canAdminister` capability (or the portal list
+   the API returns), and one pagination standard on every paged list.
 
-It is also built to be driven by [Claude Code](https://claude.com/claude-code). A `.claude/`
-harness ships **committed, not gitignored**: hooks that format on save, block dangerous shell
-commands, protect generated and sensitive files, run the affected tests, scan for secrets, and
-gate a push on the quality gate — plus slash commands for the recurring work.
+It contains **no business domain**. `libs/feature-items` is a sample to copy and delete. It
+**consumes** an API it does not own.
 
-It contains **no business domain**. The one sample feature, `libs/feature-items`, is designed to
-be deleted once you have copied its shape.
+> **This is the frontend half of a three-repository set.** The API and the Auth service are in
+> [`aj-boilerplate-be`](https://github.com/Emadkhanqai/aj-boilerplate-be); both together, with a
+> one-command local stack that includes sign-in, are
+> [`aj-boilerplate-fs`](https://github.com/Emadkhanqai/aj-boilerplate-fs). These repositories are
+> derived from `fs` ([ADR-0006](docs/adr/0006-three-repository-split.md)): change `fs`, not this one.
 
-It **consumes** an API it does not own: TypeScript types are generated from that API's OpenAPI
-document, and the app never hand-writes a server type. The reference implementation of the API
-lives in a [sibling repository](#related-repositories).
+## Quickstart (about 2 minutes, no backend)
 
-## What you get
-
-- **An Nx workspace with enforced boundaries** — `app → feature → shell/auth → data-access →
-  shared/util`, declared as `scope:*` tags and enforced by `@nx/enforce-module-boundaries`.
-  Breaking the direction fails lint, not code review.
-- **Angular 21 the modern way** — standalone components, signals, `OnPush`, `inject()`, strict
-  TypeScript with no `any`, lazy routes, and an SSR-capable build that ships as a static bundle
-  in production.
-- **PrimeNG as the only component library** — a themed preset, design tokens in one file, and a
-  ban on native form controls so the app cannot drift into two visual languages.
-- **OpenAPI as the contract** — `libs/data-access/api-types` is *generated* by
-  `npm run generate:api`. Hand-written DTOs on the client are a bug.
-- **One place that talks HTTP** — `libs/data-access/api-client` owns the interceptors: bearer
-  tokens, the `ApiResponse<T>` envelope unwrapped centrally, and `ApiError` for everything that
-  fails. Feature code never touches `.data`.
-- **The hard client-side flows already handled** — 401 session expiry, 403 access-denied
-  routing, 404, and the **409 stale-`rowVersion` conflict**, which the sample feature implements
-  end to end rather than describing.
-- **A "What's new" spotlight, wired once at the shell** — a modal that shows each user a
-  newly-shipped feature exactly once, the first time they land on a URL prefix bound to it.
-  Several pending announcements chain into one carousel instead of stacking. Shipping one is body
-  text, not a component change. [docs/whats-new.md](docs/whats-new.md).
-- **Offline demo mode** — `--configuration=demo` runs the whole app against MSW handlers with a
-  built-in role picker. No API, no identity provider, no network.
-- **Tests that mean something** — Vitest + Testing Library for logic and components, Playwright
-  journeys, and an `@axe-core/playwright` accessibility gate on critical routes. `npx nx run-many
-  -t test --all` runs **178 tests across 8 projects** on a clean clone.
-- **A real quality gate** — lint including module boundaries, typecheck, unit tests with
-  coverage, a production build, `npm audit`, Playwright, SonarQube (zero new
-  Blocker/Critical/Major, ≥80% coverage on new code), Gitleaks, and CodeQL.
-- **The agentic harness** — 8 hooks and the `/spec`, `/task`, `/implement`, `/qa`, `/review`,
-  `/pre-push`, `/quality-gate`, `/sync` commands, all committed.
-- **A written process** — a [five-stage workflow](docs/workflow.md), a
-  [Definition of Done](docs/definition-of-done.md), a [spec template](docs/specs/TEMPLATE.md),
-  a [Day-1 checklist](docs/onboarding.md), and an
-  [architecture guide](docs/architecture.md) that walks every library: what may and may not live
-  there, what it depends on, a real example from the sample slice, and the mistake newcomers
-  make with it.
-
-What it is **not**: a design system, an auth server, or a deployment you can apply as-is. The
-`Dockerfile`, `nginx.conf`, and `docker/40-env.sh` are a reviewed static-hosting setup with no
-real hostnames in them — you supply those at deploy time.
-
-## Quickstart (about two minutes)
-
-**Prerequisites:** Node.js 22+ and npm. Nothing else — the demo mode needs no API.
+**Prerequisites:** **Node.js 22** and npm 10+ (`.nvmrc`; `engines` allows `>=22 <23`).
 
 ```bash
-# 1 — clone
 git clone https://github.com/Emadkhanqai/aj-boilerplate-fe.git
 cd aj-boilerplate-fe
-
-# 2 — install from the committed lockfile
 npm ci
-
-# 3 — run it offline against MSW mocks  →  http://localhost:4200
-npx nx serve web --configuration=demo
+npm run dev:offline            # http://localhost:4200, MSW mocks the whole API
 ```
 
-Open <http://localhost:4200>. The `demo` configuration renders a role picker instead of a real
-identity provider — pick any of the sample users, then go to **Items** and create, edit, and
-delete a row. That round trip exercises the feature library, the generated API types, the HTTP
-client, the envelope interceptor, the guards, and the optimistic-concurrency flow.
+Open <http://localhost:4200>. A **role picker** replaces sign-in: pick `admin`, `editor` or
+`viewer`. One "What's new" announcement is mocked, so the spotlight appears on first load. That
+mode is for UI work and demos; it contacts no identity provider, and a real API would reject it.
 
-### Pointing it at a real API instead
-
-```bash
-npx nx serve web
-```
-
-The app calls relative `/api/v1/...` paths, so proxy `/api` to your API — `nginx.conf` is the
-container equivalent, and `apps/web/public/env.js` (populated at runtime by `docker/40-env.sh`)
-is where the OIDC client id, authority, and scope arrive. Then regenerate the types against your
-own contract:
+Prove the gate is green before you change anything:
 
 ```bash
-npm run generate:api      # edit the URL in package.json first
-```
-
-Verify the gate is green before you change anything:
-
-```bash
-npx nx run-many -t lint --all
-npx nx run-many -t test --all
+npx nx run-many -t lint test --all
 npx nx build web
-npx nx e2e web-e2e
 ```
 
-Full command reference: [CLAUDE.md](CLAUDE.md).
+## Running it for real
+
+The real flow needs more than this repository: an **API**, and (for `embedded`) an **Auth service**
+and a **Keycloak**, all in `aj-boilerplate-be` / your own infrastructure. The easy way to see it
+work is the full-stack repository's `docker compose up --build`. This repository's `docker-compose.yml`
+only builds and runs the web container, and starts it with `AUTH_MODE=dev`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AUTH_MODE` | `gateway` (the image); `dev` (this repo's compose file) | `gateway`, or `dev` for the role picker and an ungated `/api/` proxy. Anything else stops the container. |
+| `AUTH_PROVIDER` | `embedded` | `embedded`: this container is the gateway. `usp`: static files only; the Al Jazeera USP platform's shared gateway does the rest. |
+| `API_UPSTREAM` | `http://api:8080` | where `/api/` goes |
+| `AUTH_UPSTREAM` | `http://auth:8080` | the Auth service (`embedded` only) |
+
+```bash
+docker build -t my-web .
+docker run --rm -p 4200:80 \
+  -e AUTH_MODE=gateway -e AUTH_PROVIDER=embedded \
+  -e API_UPSTREAM=http://<api-host>:8080 -e AUTH_UPSTREAM=http://<auth-host>:8080 my-web
+```
+
+(`docker/16-nginx-profile.sh` refuses to start on an unknown `AUTH_PROVIDER` or an empty upstream
+the profile needs.) **This repository does not exercise that combination end to end**; the
+full-stack repository does.
+
+## How auth works, on one screen
+
+```mermaid
+flowchart LR
+  B["Browser<br/>cookie only"] --> W["This repo: web container<br/>nginx gateway + Angular app"]
+  W -->|"auth_request"| A["Auth service<br/>(aj-boilerplate-be)"]
+  W -->|"/api/ + Authorization: Bearer jwt"| P["API<br/>(aj-boilerplate-be)"]
+  B -.->|"sign-in redirect"| E["Entra ID"]
+  A -->|"token exchange"| K["Keycloak"]
+```
+
+1. Unauthenticated, nginx redirects to `/login`; the app starts sign-in at `/auth/login`.
+2. The Auth service signs the user in with Entra ID, exchanges the token at Keycloak, and sets one
+   `HttpOnly` cookie.
+3. nginx turns that cookie into `Authorization: Bearer <jwt>` for `/api/`. The SPA learns who the
+   user is from `GET /api/v1/me`.
+4. A role change in Keycloak reaches the browser once the Auth service next renews the JWT (shortly
+   before it expires) or an admin forces a refresh. The app checks `/auth/roles-version` every
+   15 seconds and shows a toast (more access) or a blocking reload dialog (less).
+
+Details: [docs/auth/README.md](docs/auth/README.md), the
+[contract](docs/auth/gateway-contract.md) and [troubleshooting](docs/auth/troubleshooting.md).
 
 ## Repository map
 
 ```
 .
-├── CLAUDE.md              project context for Claude Code — read this first
-├── DESIGN.md              the visual contract — read before any UI work
-├── .claude/               committed agentic harness: hooks, commands, standards, agents
-├── .mcp.json              MCP server configuration
-├── apps/
-│   ├── web/               the application: bootstrap, routes, design CSS, MSW mocks, auth pages
-│   └── web-e2e/           Playwright journeys + the axe-core accessibility gate
+├── README.md · README.fe.md · CLAUDE.md · CLAUDE.fe.md   this file, the workspace README, and the AI context
+├── apps/web/            bootstrap, routes, design tokens, MSW mocks, public pages (login, signing out, access denied)
+├── apps/web-e2e/        Playwright journeys + the axe accessibility gate
 ├── libs/
-│   ├── auth/                    session, route guards, role -> capability map
-│   ├── data-access/api-types/   GENERATED from OpenAPI — never hand-edited
-│   ├── data-access/api-client/  the only code that talks HTTP
-│   ├── shared/ui/               presentational components, incl. the "What's new" modal
-│   ├── shared/util/             formatters, helpers, the en/ar language seam
-│   ├── shell/                   sidebar, top bar, layout, nav config, "What's new" wiring
-│   └── feature-items/           the sample feature — copy its shape, then delete it
-├── docs/
-│   ├── adr/               architecture decision records (+ template)
-│   ├── specs/             feature specs (+ template)
-│   ├── api/               the API this app consumes, and how its types are generated
-│   ├── assets/            images used by the docs, including the banner above
-│   ├── handoff/           session handoffs written by the Stop hook
-│   ├── architecture.md    every library, and why each boundary exists
-│   ├── onboarding.md      Day-1 checklist
-│   ├── whats-new.md       the feature-spotlight modal: wiring, authoring, preview
-│   ├── workflow.md        Spec → Plan → Execute → Verify → Review, with diagrams
-│   └── definition-of-done.md
-├── .github/
-│   ├── workflows/         the CI pipeline: lint, typecheck, tests, build, audit, E2E, Sonar,
-│   │                      Gitleaks, CodeQL
-│   └── gitleaks.toml      secret-scanning config; extends the default ruleset
-├── Dockerfile             static SPA build served by nginx
-├── nginx.conf             same-origin `/api` proxy for the container
-└── docker/40-env.sh       injects runtime configuration into public/env.js at container start
+│   ├── auth/            gateway/dev providers, guards, role -> capability map (no tokens)
+│   ├── data-access/     api-client (HTTP) and api-types (GENERATED)
+│   ├── shared/ui · shared/util · shell · feature-items (sample)
+├── docker/              nginx profiles (embedded | usp | dev) and the start-up scripts
+├── Dockerfile · docker-compose.yml
+├── scripts/             generate-api.mjs: generates api-types from the committed OpenAPI document
+├── docs/                auth/ · adr/ · api/ (committed openapi.json) · architecture.md · workflow.md ...
+├── DESIGN.md            the visual contract: fill it in before any UI work
+├── .claude/             agents, commands, hooks, standards, templates
+└── .github/workflows/   frontend-ci · supply-chain
 ```
 
-## How work flows here
+## Common tasks
 
-Every change — a bug fix, a feature, a refactor — moves through the same five stages, and the
-same gates. The solid path is what you do; the shaded gates fire whether or not anyone remembers
-them.
+- **Add a page behind a capability.** Add a lazy route in `apps/web/src/app/app.routes.ts` with
+  `canActivate: [capabilityGuard('canCreate')]` and a nav entry with `requiredCapability` in
+  `libs/shell/src/lib/nav-config.ts`. The guard is UX only; the API's policy is the real control.
+  `libs/feature-items` is the worked example.
+- **Change roles or permissions.** Edit `libs/auth/src/lib/roles.ts`, matching what your API and
+  Keycloak issue ([docs/auth/setup.md](docs/auth/setup.md#4-roles-and-permissions-end-to-end)).
+- **Regenerate the API types** after the API's contract changed: update `docs/api/openapi.json`,
+  then `npm run generate:api`.
 
-```mermaid
-flowchart LR
-  S1["1 · Spec<br/><i>/spec</i>"] --> H1{{"human<br/>approves"}}
-  H1 --> S2["2 · Plan<br/><i>/task</i>"]
-  S2 --> S3["3 · Execute<br/><i>/implement</i><br/>test first, one task"]
-  S3 --> S4["4 · Verify<br/><i>/qa · /pre-push</i>"]
-  S4 --> S5["5 · Review<br/><i>/review</i>, then a human"]
-  S5 --> PR(["Pull request → CI → merge"])
+## Troubleshooting
 
-  S4 -- "gate red" --> S3
-  S5 -- "blocker" --> S3
-  S5 -- "spec was wrong" --> S1
+| Symptom | Likely cause and fix |
+|---|---|
+| Container exits at start with "AUTH_PROVIDER must be ..." or "AUTH_MODE must be ..." | An unknown value. `AUTH_MODE` is `gateway` or `dev`; `AUTH_PROVIDER` is `embedded` or `usp`. |
+| Container exits with "API_UPSTREAM is empty" | The `embedded` and `dev` profiles proxy `/api/`; set it. |
+| nginx answers `500` on every gated request | `upstream sent too big header`: keep `proxy_buffer_size 8k` on the validate subrequest. |
+| Redirect loop between `/login` and the app | The Auth service cannot read the session cookie, or its public origin differs from the address you use. [docs/auth/troubleshooting.md](docs/auth/troubleshooting.md) |
+| API calls from `npx nx serve web` fail | `nx serve` has no proxy and defaults to `AUTH_MODE=dev`. Use `npm run dev:offline`, or the full-stack compose. |
 
-  HOOKS["hooks · every edit and every shell command<br/>protect-files · block-dangerous · secret-scan<br/>auto-format · run-affected-tests · sonar-pre-push"]
-  GATES["CI · every push and pull request<br/>lint incl. module boundaries · typecheck<br/>unit tests + coverage · production build<br/>npm audit · Playwright + axe<br/>SonarQube · Gitleaks · CodeQL"]
+## Making it yours
 
-  HOOKS -.-> S3
-  HOOKS -.-> S4
-  GATES -.-> PR
-
-  classDef det fill:#f2f2f2,stroke:#888,color:#333
-  class HOOKS,GATES det
-```
-
-The distinction matters more than the stages do. The standards, commands, and agents in
-`.claude/` are **prose** — an agent reads them, usually follows them, and occasionally does not.
-The hooks, the permission policy, the Nx boundary rules, and CI are **deterministic**: they fire
-every time, identically, and a `PreToolUse` hook can refuse a tool call before it happens. That
-is why a rule worth enforcing lives in a hook rather than only in a document.
-
-The full picture — every stage, every hook, which agent does what, and one small feature followed
-through all five stages with real commands — is in **[docs/workflow.md](docs/workflow.md)**.
+See [CLAUDE.md](CLAUDE.md#making-it-yours-do-this-first): rename the Nx scope, fill in `DESIGN.md`,
+set your roles, point `docs/api/openapi.json` at your API, copy then delete `feature-items`, and pick
+`AUTH_PROVIDER`.
 
 ## Related repositories
 
-The same boilerplate is published in three shapes. Pick the one that matches your project — the
-single-stack repos are derived from the full-stack one, not forks that drift.
-
 | Repository | Contents |
 |---|---|
-| [`aj-boilerplate-fe`](https://github.com/Emadkhanqai/aj-boilerplate-fe) | **This repo** — the Angular front end, promoted to the repository root |
-| [`aj-boilerplate-be`](https://github.com/Emadkhanqai/aj-boilerplate-be) | The API this app consumes, promoted to the repository root |
-| [`aj-boilerplate-fs`](https://github.com/Emadkhanqai/aj-boilerplate-fs) | Both stacks in one tree, plus infrastructure |
-
-All three share `.claude/`, `docs/`, `.gitignore`, and `.editorconfig`. See
-[ADR-0004](docs/adr/0004-three-repository-split.md) for why.
+| [`aj-boilerplate-fs`](https://github.com/Emadkhanqai/aj-boilerplate-fs) | Source of truth: backend, frontend and infra, with the one-command local stack |
+| [`aj-boilerplate-be`](https://github.com/Emadkhanqai/aj-boilerplate-be) | The API and the Auth service |
+| [`aj-boilerplate-fe`](https://github.com/Emadkhanqai/aj-boilerplate-fe) | This repository |
 
 ## CI configuration
 
-The workflow in [`.github/workflows/frontend-ci.yml`](.github/workflows/frontend-ci.yml) needs
-the following repository settings. They are **not** included, and the SonarQube job skips itself
-until you provide them.
+[`.github/workflows/frontend-ci.yml`](.github/workflows/frontend-ci.yml) needs the following
+repository settings. They are **not** included, and the SonarQube job skips itself until you provide
+them.
 
-**Repository variables** (*Settings → Secrets and variables → Actions → Variables*)
+| Setting | Kind | Purpose |
+|---|---|---|
+| `SONAR_HOST_URL` | variable | Your SonarQube server URL. The quality-gate job skips itself while it is unset. |
+| `SONAR_PROJECT_KEY` | variable | The project key on that server |
+| `SONAR_TOKEN` | secret | SonarQube analysis token |
+| `GITLEAKS_LICENSE` | secret | Optional. Only for organisation-owned **private** repositories. |
 
-| Variable | Purpose |
-|---|---|
-| `SONAR_HOST_URL` | Your SonarQube server URL. The quality-gate job skips itself while this is unset. |
-| `SONAR_PROJECT_KEY` | The project key on that server |
-
-**Repository secrets**
-
-| Secret | Purpose |
-|---|---|
-| `SONAR_TOKEN` | SonarQube analysis token |
-| `GITLEAKS_LICENSE` | Optional. Only needed for organisation-owned **private** repositories; Gitleaks is free on public ones. |
-
-SonarQube here is the free **Community Build**: it analyses the default branch only, so the
-quality gate runs on pushes to `main` and there is no pull-request decoration. Pull requests are
-gated by everything else in the pipeline plus the local `sonar-pre-push` hook. See
+SonarQube here is the free **Community Build**: default branch only, no pull-request decoration. See
 [`.claude/standards/sonarqube.md`](.claude/standards/sonarqube.md).
 
 ## Contributing
 
-Read [docs/workflow.md](docs/workflow.md) and
-[docs/definition-of-done.md](docs/definition-of-done.md) before opening a pull request, and
-[docs/architecture.md](docs/architecture.md) before your first change. In short: spec first,
-failing test first, keep the diff small, green gate, and a human reviews every change —
-including the ones an agent wrote.
+Read [docs/workflow.md](docs/workflow.md), [docs/definition-of-done.md](docs/definition-of-done.md)
+and [docs/architecture.md](docs/architecture.md). Spec first, failing test first, small diffs, a
+green gate, and a human reviews every change, including the ones an agent wrote.
 
 ## Licence
 
-See [`LICENSE`](LICENSE). It is an **all-rights-reserved notice**, not a grant: it records the
-status quo (a repository with no licence file is already all rights reserved) so that the position
-is explicit rather than merely implied. Two things still need a human:
-
-- the copyright holder placeholder on line 3 must be replaced with the organisation that owns
-  this work, and
-- if the intention is for others to reuse this, an actual open-source licence has to be chosen
-  deliberately. Nothing here does that for you.
-
-`package.json` therefore declares `"license": "UNLICENSED"` deliberately — it matches the state
-above, and it stops npm tooling from implying a permission that has not been granted. Change
-both together when you pick a licence.
+All rights reserved; the licence choice is pending. See [`LICENSE`](LICENSE). `package.json`
+declares `"license": "UNLICENSED"` to match; change both together when you pick a licence.

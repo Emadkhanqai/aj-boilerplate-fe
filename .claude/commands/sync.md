@@ -1,26 +1,30 @@
 ---
-description: Sync the frontend API layer to the upstream API's OpenAPI document — regenerate types, remove duplicated DTOs, and confirm versioned-endpoint usage. Does not push.
+description: Sync the frontend API layer to the backend OpenAPI — regenerate types, remove duplicated DTOs, and confirm versioned-endpoint usage. Does not push.
 ---
 
 # /sync
 
-Keep this app's contract in lockstep with the **upstream API's** OpenAPI document. Run this
-after **any** change to that document — the wider procedure is
+Keep the frontend contract in lockstep with the backend OpenAPI document. Run this after **any**
+change to the API surface — the wider procedure is
 [`../workflows/api-change.md`](../workflows/api-change.md).
 
 ## Do this
 
-1. Confirm the upstream API's OpenAPI document is current and reachable (or refresh the
-   committed snapshot in `docs/api/` from it) so the contract change is visible in the diff.
-2. Regenerate the frontend types into `libs/data-access/api-types`:
+1. Ensure the backend builds and the OpenAPI document is current
+   (`/swagger/v{version}/swagger.json`) — see
+   [`../standards/swagger-openapi.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/swagger-openapi.md).
+2. Refresh the committed OpenAPI snapshot in `docs/api/` so the contract change is visible in
+   the diff.
+3. Regenerate the frontend types into `libs/data-access/api-types`:
    ```bash
-   npm run generate:api        # openapi-typescript against the upstream OpenAPI document
+   cd .
+   npm run generate:api        # openapi-typescript against the backend document
    ```
-3. **Remove any hand-written type or client that the generated output now covers.** Hand-written
+4. **Remove any hand-written type or client that the generated output now covers.** Hand-written
    HTTP clients are prohibited; a hand-copied DTO is a contract drift waiting to happen.
-4. Confirm every call site uses a **versioned** endpoint (`/api/v1/...`) and unwraps the
+5. Confirm every call site uses a **versioned** endpoint (`/api/v1/...`) and unwraps the
    `ApiResponse<T>` envelope **centrally**, surfacing `traceId` on errors.
-5. Prove it compiles:
+6. Prove it compiles:
    ```bash
    npx nx run-many -t typecheck lint build
    ```

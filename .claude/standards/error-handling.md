@@ -1,135 +1,80 @@
-# Standard: Error Handling (frontend)
+# Standard: Error Handling
 
-Every API failure is caught in one place, turned into one error type, and always leaves the
-user looking at a screen that explains what happened — never a blank panel or an infinite
-spinner.
+Errors are handled centrally, returned in the standard envelope, and never leak internals.
 
-## The pipeline
+## Principles
 
-1. **`envelopeInterceptor`** (`libs/data-access/api-client/src/lib/envelope-interceptor.ts`)
-   turns any `success: false` envelope — or any non-2xx response — into a thrown `ApiError`.
-   See [`api-response-format.md`](api-response-format.md).
-2. **`authInterceptor`** runs *before* the envelope interceptor in the provider order
-   (`apps/web/src/app/app.config.ts`) and owns the 401 recovery flow (below).
-3. **TanStack Query** (`injectQuery` / `injectMutation`) is where every feature actually
-   observes success/error/loading — see [`angular.md`](angular.md).
-4. **`QUERY_CLIENT`**'s `QueryCache` / `MutationCache` `onError` hooks
-   (`libs/shared/ui/src/lib/query-error-toasts/query-error-toasts.ts`) are the app-wide safety
-   net: any error not already handled locally becomes a toast, so nothing fails silently.
+- **Central handling.** A chain of `IExceptionHandler` implementations
+  (Validation → Conflict → Forbidden → NotFound → Unhandled) is the single place that turns
+  an exception into a client response. Controllers never build error envelopes by hand
+  (see [`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md)).
+- **Standard envelope.** Every error returns `ApiResponse` / `ApiResponse<T>` with
+  `success=false`, a human `message`, a machine-readable `code`, optional `errors[]`,
+  `statusCode`, and `traceId` (see [`api-response-format.md`](api-response-format.md)).
+- **No leakage.** Never return stack traces, SQL errors, EF Core exception text, or internal
+  exception messages to the client. In Production the client gets a generic message + `code`
+  + `traceId`; the full detail is logged against that same `traceId`.
 
-## `ApiError`
+## Exception → response mapping
 
-```ts
-// libs/data-access/api-client/src/lib/api-error.ts
-export class ApiError extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-    public readonly body: unknown,
-    public readonly code?: string | null,
-    public readonly traceId?: string | null,
-  ) { /* ... */ }
-}
+| Condition | Status | `code` |
+|---|---|---|
+| Malformed body / model binding failure | 400 | `BAD_REQUEST` |
+| FluentValidation failure | 400 | `VALIDATION_ERROR` (messages in `errors[]`) |
+| Missing / invalid / expired credentials | 401 | `UNAUTHENTICATED` |
+| Authenticated but not permitted (existence is not secret) | 403 | `FORBIDDEN` |
+| Resource missing, **or** hidden from this caller | 404 | `NOT_FOUND` |
+| Duplicate key / invalid state transition | 409 | `CONFLICT` |
+| Optimistic-concurrency mismatch (`DbUpdateConcurrencyException`) | 409 | `CONFLICT` |
+| Resource permanently withdrawn (expired one-time link, retired resource) | 410 | `RESOURCE_GONE` |
+| Rate limit exceeded | 429 | `RATE_LIMITED` |
+| Unexpected fault | 500 | `INTERNAL_ERROR` (generic message only) |
+| Dependency unavailable / maintenance mode | 503 | `SERVICE_UNAVAILABLE` |
+
+The full status-code table, including the **hide-as-404**, **409-for-optimistic-concurrency**,
+and **410-vs-404** conventions, is in
+[`api-response-format.md`](api-response-format.md#http-status-codes--the-full-table). Both
+documents must agree; if you change one, change the other.
+
+- **Domain exceptions** (`DomainException` and its subtypes) map to 409 with a specific `code`
+  and the domain message — these are safe, business-meaningful messages, not internal detail.
+- **Validation exceptions** map to 400 with per-field messages in `errors[]`.
+- Distinguish "expected" business failures (safe to surface) from "unexpected" faults
+  (generic message + logged detail).
+
+## Handler chain shape
+
+```csharp
+builder.Services.AddExceptionHandler<ValidationExceptionHandler>();
+builder.Services.AddExceptionHandler<ConflictExceptionHandler>();
+builder.Services.AddExceptionHandler<ForbiddenExceptionHandler>();
+builder.Services.AddExceptionHandler<NotFoundExceptionHandler>();
+builder.Services.AddExceptionHandler<UnhandledExceptionHandler>();  // always last
+builder.Services.AddProblemDetails();
 ```
 
-- `isConflictError(err)` — true for a 409 `ApiError` (stale `rowVersion`).
-- `conflictData<T>(err)` — extracts a typed conflict payload when the API returns one.
-- `apiErrorMessage(err, fallback)` — the one place that turns an error into user-facing copy:
-  a 409 always gets the same actionable "someone else changed this record" text regardless of
-  `fallback`; any other `ApiError` appends its status to `fallback`; anything else returns
-  `fallback` as-is.
+Order matters: each handler returns `true` only for the exception types it owns; the
+unhandled handler is the terminal catch-all and is the only one that emits a generic message.
 
-**Every `catch` of an API call in feature code either uses these helpers or has a specific,
-reviewed reason not to.** Re-deriving error copy per component is how the app ends up with five
-different phrasings of the same failure.
+## Logging & telemetry
 
-## The four view states
-
-Every screen that reads from the API renders all four, explicitly:
-
-| State | When | What the user sees |
-|---|---|---|
-| **Loading** | Query is in flight, no cached data yet | A skeleton or spinner — never a blank panel |
-| **Empty** | Query succeeded, `data` has zero items | A deliberate empty state with a next action, not a bare "no results" |
-| **Error** | Query failed | An inline `role="alert"` message via `apiErrorMessage()`, or a retry action where retrying is meaningful |
-| **Success** | Query succeeded with data | The real content |
-
-An unhandled empty state, or a component that only renders success and lets everything else
-fall through to nothing, is an incomplete feature — not a follow-up.
-
-## Toasts vs inline errors
-
-- A query/mutation with **no local error UI** gets the global toast automatically
-  (`reportQueryError`) — that is the safety net, not the primary UX.
-- A query/mutation that **does** render its own inline error (a form's error banner, a page's
-  "could not load" block) tags its `meta` with `GLOBAL_ERROR_TOAST_SUPPRESSED` so the user does
-  not see the same failure reported twice.
-- Never suppress the toast without providing an equivalent local error state — silence is not a
-  substitute for either.
-
-## 401 session expiry
-
-`authInterceptor` (`libs/data-access/api-client/src/lib/auth-interceptor.ts`) treats a 401 **on
-a request that carried a bearer token** as "the session is no longer valid server-side," not
-as an ordinary failure:
-
-1. Attempt exactly one token refresh via `TOKEN_REFRESHER`.
-2. If refresh succeeds, retry the original request once with the new token.
-3. If there is no refresher, refresh fails, or the retried request still 401s, fire
-   `SESSION_EXPIRED_NOTIFIER` (clears the session, drives the "please sign in again" UX) and
-   propagate the error.
-
-A 401 on a request that carried **no** token (an anonymous endpoint) is an ordinary failure and
-is *not* treated as session expiry. `isSessionExpiredError(err)` lets the global toast handler
-skip a redundant notification for an error already surfaced this way.
-
-## 403 access denied
-
-A 403 routes the user to a visible access-denied page/state
-(`apps/web/src/app/pages/access-denied-page`) rather than a silent redirect or a blank screen —
-the user should learn the page exists and that their role is why they cannot see it. This is
-UX only: the API is the real enforcement point (see [`owasp-security.md`](owasp-security.md)).
-
-## 409 conflict (optimistic concurrency)
-
-A 409 on a write means the `rowVersion` sent no longer matches the server's — someone else
-changed the record first. The **only** correct client behaviour:
-
-- Flag the conflict distinctly from a validation failure (`isConflictError`).
-- Offer to reload the current server state, discarding the local edit.
-- **Never** retry the write with the same stale `rowVersion`, and never silently merge.
-
-`libs/feature-items/src/lib/item-form-page/item-form-page.ts` is the reference implementation:
-`conflict` signal set on 409, `reloadFromServer()` as the only recovery path.
-
-## Status/`code` quick reference
-
-| Status | `code` | Client behaviour |
-|---|---|---|
-| 400 | `VALIDATION_ERROR` | Map `errors[]` onto form controls |
-| 401 | `UNAUTHENTICATED` | Silent refresh, else session-expired flow |
-| 403 | `FORBIDDEN` | Access-denied page |
-| 404 | `NOT_FOUND` | Not-found state |
-| 409 | `CONFLICT` | Reload-and-retry banner, never silent overwrite |
-| 410 | `RESOURCE_GONE` | "No longer available" state, distinct from 404 |
-| 422 | `VALIDATION_ERROR` (or domain-specific) | Same as 400 |
-| 429 | `RATE_LIMITED` | Back off, "try again shortly" |
-| 500 | `INTERNAL_ERROR` | Generic toast with `traceId` |
-| 503 | `SERVICE_UNAVAILABLE` | Generic message; let the retry policy back off |
-
-The full status/`code` table and how the server produces each one is
-[`api-response-format.md`](api-response-format.md#http-status-codes-the-client-switches-on).
+- Log every handled 5xx and every unexpected exception at `Error` with the `traceId`, actor
+  id/role, route, and correlation id. Never log secrets, tokens, or full PII.
+- Business-rule 4xx are logged at `Information` / `Warning` — they are not system faults.
+- Correlate logs, traces, and the client-visible `traceId` (see
+  [`observability-tracing.md`](observability-tracing.md)).
 
 ## Rules
 
-- No `catch` that swallows an error silently — at minimum it reaches the global toast.
-- Never branch on `err.message` — branch on `err.code` or `err.status` (`ApiError`).
-- Never log a token, an `Authorization` header, or full PII to the browser console — see
-  [`observability-tracing.md`](observability-tracing.md).
-- A cancelled request (navigating away mid-fetch) is not an error state — do not render an
-  error banner for it.
+- No empty catch blocks; no silently swallowed exceptions.
+- No `catch (Exception) { return generic 200 }` — surface the correct status.
+- Cancellation (`OperationCanceledException` from a client abort) is not an error; do not log
+  it as one and do not return 500 for it.
+- Security-relevant failures (authentication, authorization, expired/revoked token use) are
+  logged as security events without leaking sensitive data (see
+  [`owasp-security.md`](owasp-security.md)).
+- Retryable transient faults (`503`) set `Retry-After` where the value is known.
 
 ## Related
 
-[`api-response-format.md`](api-response-format.md) · [`observability-tracing.md`](observability-tracing.md) ·
-[`security.md`](security.md) · [`angular.md`](angular.md)
+[`api-response-format.md`](api-response-format.md) · [`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md) · [`observability-tracing.md`](observability-tracing.md) · [`security.md`](security.md)

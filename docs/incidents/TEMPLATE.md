@@ -14,8 +14,8 @@ start is genuinely not recoverable\>
 > from *forgotten* — the same rule as the spec and ADR templates.
 >
 > **This report is blameless.** It names systems, changes, commits, and gaps. It does not name a
-> person as a cause. "The guard resolved after the first render" is a finding; "X wrote the guard
-> wrong" is not, and the difference is the difference between a report people write honestly and one
+> person as a cause. "The migration dropped the column" is a finding; "X dropped the column" is
+> not, and the difference is the difference between a report people write honestly and a report
 > people write defensively. The Timeline may name roles or actors ("on-call", "the deploy job",
 > "a reviewer") strictly where it is needed to explain sequence — who acted when, never who is at
 > fault.
@@ -65,12 +65,11 @@ start is genuinely not recoverable\>
 ## Root cause
 
 > The actual mechanism, traced back to the change or condition that introduced it. Link the commit,
-> the runtime configuration value, the regenerated contract, the dependency bump.
+> the migration, the configuration value, the dependency bump.
 >
-> **Distinguish the trigger from the cause.** A slow API response that exposes a component
-> rendering before its data resolved is the trigger; the missing loading state is the cause.
-> Stopping at the trigger produces a follow-up action about API latency and leaves the component
-> in place.
+> **Distinguish the trigger from the cause.** A traffic spike that exposes an unbounded query is
+> the trigger; the unbounded query is the cause. Stopping at the trigger produces a follow-up
+> action about traffic and leaves the query in place.
 >
 > Keep asking "and why was that possible?" until you reach something you can change. If the answer
 > bottoms out at "nothing checked for it", the root cause is the missing check.
@@ -125,10 +124,9 @@ start is genuinely not recoverable\>
 
 > A human found this before a gate did. Why?
 >
-> Walk the gates and say which one should have caught it and did not: the unit tests; the E2E
-> journey; the accessibility check on critical routes; the module-boundary lint; the production
-> build; SonarQube; Gitleaks; CodeQL; the dependency audit; the container image scan; code
-> review; the staging smoke test. See
+> Walk the gates and say which one should have caught it and did not: the unit, integration, or
+> architecture tests; the E2E journey; the architecture tests; SonarQube; Gitleaks; CodeQL; the
+> dependency audit; the migration review; code review; the staging smoke test. See
 > [../definition-of-done.md](../definition-of-done.md) for the full list.
 >
 > Then say which of these is true, because the fix is different for each:

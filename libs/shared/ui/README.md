@@ -33,6 +33,6 @@ is still PrimeNG-only until someone argues this case again.
 
 The full reasoning, the alternatives, and the costs — including the raised `anyComponentStyle`
 budget — are recorded in
-[ADR-0007](../../../../../docs/adr/0007-bespoke-whats-new-modal.md). What the component is *for* is
-in [`docs/whats-new.md`](../../../../../docs/whats-new.md).
+[ADR-0007](../../../docs/adr/0007-bespoke-whats-new-modal.md). What the component is *for* is
+in [`docs/whats-new.md`](../../../docs/whats-new.md).
 - No `HttpClient`, no routing decisions, no feature imports.

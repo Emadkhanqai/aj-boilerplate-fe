@@ -58,8 +58,8 @@ Tag format is `vMAJOR.MINOR.PATCH`.
 **This repository is derived, so steps 1–5 happen in `aj-boilerplate-fs` first.** It is
 regenerated wholesale from that tree and tagged with the same version — **the three
 repositories share a version number.** They are one artefact published in three shapes
-([ADR-0004](docs/adr/0004-three-repository-split.md),
-[ADR-0007](docs/adr/0007-scripted-one-way-derivation-for-the-three-repositories.md)), and a
+([ADR-0006](docs/adr/0006-three-repository-split.md),
+[ADR-0011](docs/adr/0011-scripted-one-way-derivation-for-the-three-repositories.md)), and a
 consumer comparing `aj-boilerplate-fe` v1.2.0 against `aj-boilerplate-fs` v1.2.0 must be
 comparing the same content. Pre-releases, if ever needed, are `v1.2.0-rc.1` and are never
 derived here — this repository tracks releases only.
@@ -69,6 +69,106 @@ derived here — this repository tracks releases only.
 ## [Unreleased]
 
 Nothing yet.
+
+---
+
+## [1.0.0] — 2026-11-24
+
+**A major release, because sign-in was replaced and the web container's configuration changed.**
+Derived from `aj-boilerplate-fs` v1.0.0 (`1e96e51`). If you cloned 0.1.x of this repository and kept
+its authentication, you cannot take this release by merging; read
+[Upgrade steps from 0.1.x](#upgrade-steps-from-01x) first.
+
+The short version: **the browser no longer holds a token.** Sign-in is a server-side flow run by an
+Auth service (in [`aj-boilerplate-be`](https://github.com/Emadkhanqai/aj-boilerplate-be)), nginx in the
+web container is the gateway, and the API only ever sees Keycloak JWTs. The reasoning is in
+[ADR-0012](docs/adr/0012-gateway-session-auth.md) and the model is in [docs/auth/](docs/auth/README.md).
+
+### Breaking changes
+
+- **Browser-side OIDC is gone.** The SPA no longer signs in against an identity provider, holds a
+  token, refreshes one, or attaches `Authorization`. `libs/auth` has two providers: `gateway` (sign-in
+  is a navigation to `/auth/login`) and `dev` (the role picker). The OIDC provider, its callback page
+  and every stored token are deleted. *If you ignore this:* code you wrote against the old provider,
+  the token seams (`AUTH_TOKEN_PROVIDER`, `TOKEN_REFRESHER`) or the `/auth/callback` route no longer
+  compiles or never runs.
+- **Web container runtime configuration changed.** `AUTH_MODE` is `gateway` (default) or `dev`; it was
+  `dev` (default) or `oidc`. **`AUTH_MODE=oidc` now stops the container at start-up.** `OIDC_CLIENT_ID`,
+  `OIDC_AUTHORITY` and `OIDC_SCOPE` are removed. New: `AUTH_PROVIDER` (`embedded` | `usp`),
+  `AUTH_UPSTREAM`, and `API_UPSTREAM` is an environment variable instead of a hard-coded `proxy_pass`.
+  `nginx.conf` is replaced by three templates in `docker/nginx/`, chosen at start.
+- **A container that was serving the app now answers `401`/`302` until a session exists.** With the
+  default `AUTH_PROVIDER=embedded`, every request to `/` and `/api/` is gated by the Auth service. Run
+  `AUTH_MODE=dev` for the old ungated role-picker behaviour, local use only.
+- **Generated API types are produced by `scripts/generate-api.mjs`.** `npm run generate:api` reads the
+  committed `docs/api/openapi.json` (beside the package, or two levels up in the full-stack
+  repository) and writes `libs/data-access/api-types/src/lib/generated.ts`. The hand-written `types.ts`
+  stays for the sample `Item` shapes, because the generated ones are all optional.
+- **ADR numbers changed to the full-stack repository's.** 0.1.x of this repository numbered its own
+  ADRs 0001–0007. `docs/adr/` now carries the numbers of `aj-boilerplate-fs`, which are canonical in
+  all three repositories:
+
+  | 0.1.x here | Now | Decision |
+  |---|---|---|
+  | 0001 | [0003](docs/adr/0003-primeng-as-sole-component-library.md) | PrimeNG as the only component library |
+  | 0002 | [0004](docs/adr/0004-openapi-generated-frontend-types.md) | Frontend types generated from OpenAPI |
+  | 0003 | [0005](docs/adr/0005-apiresponse-envelope-and-status-code-contract.md) | The `ApiResponse<T>` envelope |
+  | 0004 | [0006](docs/adr/0006-three-repository-split.md) | The three-repository split |
+  | 0005 | [0007](docs/adr/0007-bespoke-whats-new-modal.md) | The bespoke What's New modal |
+  | 0006 | [0010](docs/adr/0010-partial-rtl-without-an-i18n-library.md) | Partial RTL without an i18n library |
+  | 0007 | [0011](docs/adr/0011-scripted-one-way-derivation-for-the-three-repositories.md) | Scripted one-way derivation |
+
+  *If you ignore this:* an `ADR-000N` reference you wrote in your own documents points at a different
+  decision. Continue your own series at the next free number after `0012`.
+- **`docs/` is the full-stack documentation, identical to `aj-boilerplate-fs`.** The frontend-only
+  rewrites of `architecture.md`, `workflow.md`, `onboarding.md` and the other shared documents from
+  0.1.x are gone; links into backend files point at `aj-boilerplate-fs` on GitHub. The `.claude/`
+  harness is the same, minus the backend agents, standards, templates and commands.
+
+### Added
+
+- **`AUTH_PROVIDER=embedded|usp`.** `embedded` runs the gateway in this container against your own Auth
+  service. `usp` is for projects inside the Al Jazeera USP platform: the shared gateway does the job and
+  this container serves static files only.
+- **Administration screens.** `libs/feature-admin` adds **Users & roles** and **Sign-in history** (both behind
+  `canAdminister`), `AdminApiService`, a top-bar **portal switcher** fed by `GET /api/v1/me/portals`, MSW demo
+  handlers for all of them, and one pagination standard (count left, pages middle, Rows right; 20 by default;
+  10/20/50/100; remembered per table) applied to every paged list, including Items. The gateway passes the Auth
+  service's own CSP through, alone, for `/auth/handoff` (`docker/check-gateway-config.sh` checks it). *If you ignore
+  this:* nothing changes; the pages need the API's `/api/v1/admin/*` routes and answer an error panel without them.
+- **`AUTH_MODE=gateway|dev`** and the nginx gateway: `auth_request`, JWT injection, 404 on
+  `/auth/validate` and `/internal/`, security headers with a CSP nonce.
+- **SPA behaviour**: gateway auto sign-in with a five-minute loop brake, a role-change watcher (polls
+  every 15 s while the tab is visible), an access-revoked dialog, and an "access check unavailable"
+  page. The role badge shows the user's highest seat (admin, then editor, then viewer).
+- **Documentation**: [`docs/auth/`](docs/auth/README.md) (overview, setup, troubleshooting, contract),
+  ADR-0012, and a rewritten `README.md`, `CLAUDE.md` and `.env.example` (the web container's runtime
+  keys only).
+
+### Removed
+
+- The browser OIDC client, its stored tokens, the `/auth/callback` route and the `OIDC_*` variables.
+- `nginx.conf` at the repository root.
+
+### Not in this release
+
+- **This repository does not exercise the sign-in flow end to end.** It has no API, Auth service or
+  Keycloak; the full-stack repository does, with a local stack.
+- **Nothing deploys the web container for you.** There is no `infra/` here.
+
+### Upgrade steps from 0.1.x
+
+1. **Decide your provider.** Outside USP: `AUTH_PROVIDER=embedded`, and the Auth service is deployed
+   with your API. Inside the Al Jazeera USP platform: `AUTH_PROVIDER=usp`, and ask the USP platform team
+   to onboard your host and client ([setup, section 3](docs/auth/setup.md#3-onboarding-into-usp-auth_providerusp)).
+2. **Web container.** Replace `AUTH_MODE=oidc` with `gateway`; delete `OIDC_*`; set `AUTH_PROVIDER`,
+   `API_UPSTREAM` and (for `embedded`) `AUTH_UPSTREAM`. Take `docker/` and the new `Dockerfile`
+   wholesale, and remove `nginx.conf`.
+3. **Frontend.** If you customised `libs/auth`, re-apply your changes onto the `gateway` provider; the
+   token seams are gone. Run `npm run generate:api` and commit the result.
+4. **Documents you wrote.** Update any ADR number you cited (table above).
+5. Run the gate. Then sign in as a user with a role, as one without, and remove a role in Keycloak to
+   watch the access-revoked dialog appear.
 
 ---
 
@@ -122,15 +222,15 @@ state rather than a change from something; subsequent entries will read as chang
   declared as `scope:*` tags and enforced by `@nx/enforce-module-boundaries`, so breaking
   the direction fails lint rather than code review.
 - PrimeNG as the only component library
-  ([ADR-0001](docs/adr/0001-primeng-as-sole-component-library.md)), with one bounded
+  ([ADR-0003](docs/adr/0003-primeng-as-sole-component-library.md)), with one bounded
   exception recorded in
-  [ADR-0005](docs/adr/0005-bespoke-whats-new-modal-as-a-primeng-exception.md).
+  [ADR-0007](docs/adr/0007-bespoke-whats-new-modal.md).
 - API types generated from the OpenAPI document rather than hand-written
-  ([ADR-0002](docs/adr/0002-openapi-generated-frontend-types.md)). Hand-written server
+  ([ADR-0004](docs/adr/0004-openapi-generated-frontend-types.md)). Hand-written server
   types on the client are a bug, not a shortcut.
 - One place that talks HTTP: `libs/data-access/api-client` owns the interceptors, unwraps
   the `ApiResponse<T>` envelope centrally, and raises `ApiError` for everything that fails
-  ([ADR-0003](docs/adr/0003-apiresponse-envelope-and-status-code-contract.md)). Feature
+  ([ADR-0005](docs/adr/0005-apiresponse-envelope-and-status-code-contract.md)). Feature
   code never touches `.data`.
 - The hard client-side flows implemented rather than described: 401 session expiry, 403
   access-denied routing, 404, and the 409 stale-`rowVersion` conflict, all exercised
@@ -198,7 +298,7 @@ state rather than a change from something; subsequent entries will read as chang
 - `docs/incidents/` with a template and guidance, and `docs/upgrading.md` for consumers
   pulling improvements back into a diverged clone.
 - The derivation that produces this repository from `aj-boilerplate-fs`, recorded in
-  [ADR-0007](docs/adr/0007-scripted-one-way-derivation-for-the-three-repositories.md).
+  [ADR-0011](docs/adr/0011-scripted-one-way-derivation-for-the-three-repositories.md).
 
 ### Known limitations
 

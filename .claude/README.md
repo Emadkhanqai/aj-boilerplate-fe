@@ -13,21 +13,21 @@ required.
 | Path | Purpose |
 |---|---|
 | `standards/` | The engineering standards. One file per topic. Agents read them before acting. |
-| `agents/` | Specialist subagent definitions — frontend, review, security, tests, gate. |
+| `agents/` | Specialist subagent definitions — backend, frontend, review, security, tests, gate. |
 | `commands/` | Slash commands: the repeatable workflows (`/spec`, `/task`, `/implement`, `/qa`, …). |
-| `workflows/` | Longer-form procedures a command references — new feature, API-contract change, review, gate, release. |
-| `templates/` | Copy-paste starting points — ADR, pull request, Angular component. |
+| `workflows/` | Longer-form procedures a command references — new feature, API change, database change, migration, review, gate, release. |
+| `templates/` | Copy-paste starting points — ADR, pull request, migration checklist, domain entity, API controller, Angular component. |
 | `hooks/` | **Executable guardrails.** Deterministic shell scripts the harness runs automatically. |
 | `settings.json` | Wires the hooks, the permission policy, and the plugin dependencies. Team-shared. |
 | `model-routing.md` | Which model tier a task warrants, and when to say so. **Enforced** by the `model-routing` hook on every prompt. |
-| `../.mcp.json` | MCP servers: Playwright, Chrome DevTools, SonarQube, Context7. |
+| `../.mcp.json` | MCP servers: Playwright, Chrome DevTools, SonarQube, Context7, and the cloud pair. |
 
 ### Commands vs. workflows
 
 A **command** is what you type; a **workflow** is the procedure it follows. `/implement` and
-`/sync` are the entry points; `workflows/new-feature.md` and `workflows/api-change.md` are the
-full step-by-step behind them. Read the workflow when you want the reasoning, run the command
-when you want the work done.
+`/new-migration` are the entry points; `workflows/new-feature.md` and
+`workflows/ef-core-migration.md` are the full step-by-step behind them. Read the workflow when
+you want the reasoning, run the command when you want the work done.
 
 Documentation the harness points at lives outside this directory: `docs/specs/` (specs),
 `docs/adr/` (decisions), `docs/api/` (the OpenAPI snapshot), `docs/handoff/` (session
@@ -56,14 +56,14 @@ for everyone who clones this repo). You do not install them by hand.
 |---|---|---|
 | `superpowers-marketplace` | `obra/superpowers-marketplace` | `superpowers` |
 | `anthropic-agent-skills` | `anthropics/skills` | `document-skills` |
-| `claude-code-workflows` | `wshobson/agents` | `frontend-mobile-development`, `unit-testing`, `security-scanning` |
+| `claude-code-workflows` | `wshobson/agents` | `backend-development`, `frontend-mobile-development`, `unit-testing`, `database-migrations`, `security-scanning` |
 | `karpathy-skills` | `multica-ai/andrej-karpathy-skills` | `andrej-karpathy-skills` |
 | `mattpocock` | `mattpocock/skills` | `mattpocock-skills` |
 
 The marketplace key is the marketplace's **own declared name**, not its repo name — they
 differ for all five. `enabledPlugins` keys are `pluginName@marketplaceName`.
 
-`claude-code-workflows` ships 95 plugins; three stack-relevant ones are enabled to keep context
+`claude-code-workflows` ships 95 plugins; five stack-relevant ones are enabled to keep context
 lean. Browse and enable more with `/plugin`.
 
 #### Expect prompts on first clone — this is not zero-touch
@@ -108,6 +108,8 @@ Never commit any of these.
 | `SONAR_HOST_URL`, `SONAR_TOKEN` | the SonarQube gate (`sonar-pre-push`, `/qa`, MCP) |
 | `SONAR_PROJECT_KEY` | only if it is not in `sonar-project.properties` |
 | `CONTEXT7_API_KEY` | the Context7 MCP server |
+| `GCP_PROJECT_ID` | when `CLOUD_PROVIDER=gcp` |
+| `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID` | when `CLOUD_PROVIDER=azure` |
 
 The SonarQube side targets **Community Build** — the free, self-hosted edition. One
 `docker run -d --name sonarqube -p 9000:9000 sonarqube:community` gives you a working server;
@@ -115,23 +117,32 @@ The SonarQube side targets **Community Build** — the free, self-hosted edition
 and the list of things Community deliberately does not have (branch analysis, pull-request
 decoration, portfolios, the OWASP/CWE report views). Nothing here needs a licence.
 
-### 4. Optional but recommended — the secret pre-commit hook
+### 4. Optional but recommended — the two git hooks
 
 ```bash
 ln -s ../../.claude/hooks/secret-scan.sh .git/hooks/pre-commit
+ln -s ../../.claude/hooks/commit-msg.sh  .git/hooks/commit-msg
 ```
 
-Install `gitleaks` for the full rule set; without it the hook falls back to a built-in pattern
-set that covers the common cases.
+Both are already wired as Claude Code hooks, so an agent-made commit is checked either way.
+These two symlinks are what covers a commit you make by hand, in an editor, outside a session.
+
+Install `gitleaks` for the full rule set; without it `secret-scan.sh` falls back to a built-in
+pattern set that covers the common cases.
 
 ---
 
 ## The hooks — what fires, and when
 
-All eight consume the hook JSON payload on stdin, degrade gracefully when a tool is not
-installed, and are safe to run by hand. Seven of them parse it; `model-routing.sh` only drains
+All nine consume the hook JSON payload on stdin, degrade gracefully when a tool is not
+installed, and are safe to run by hand. Eight of them parse it; `model-routing.sh` only drains
 it, because its output is the same on every prompt and parsing would buy a dependency for
 nothing.
+
+Two are DUAL-MODE — `secret-scan.sh` and `commit-msg.sh` also work as native git hooks, taking
+their input from git rather than from a payload. That is deliberate: the agent hook needs no
+installation but cannot see a commit made by hand in an editor, and the git hook sees every
+commit but only on a machine where somebody ran the symlink. Neither covers the other.
 
 Note the events, which are not interchangeable: **PreToolUse** can veto an action before it
 happens, **PostToolUse** reacts to one that already did, **Stop** runs when the turn ends, and
@@ -141,11 +152,12 @@ is precisely why the routing policy lives there and nowhere else.
 | Hook | Event | Blocking? | What it does |
 |---|---|:--:|---|
 | `model-routing.sh` | UserPromptSubmit (**every prompt**) | **never** | Injects the model-routing policy into context, because `UserPromptSubmit` stdout is one of the few hook outputs the model actually reads. Forces task classification *before* the first tool call and makes the tier recommendation something said out loud. Dependency-free, ~15 lines of output, always exits 0 — see [`model-routing.md`](model-routing.md). |
-| `auto-format.sh` | PostToolUse `Edit\|Write` | no | Formats **only** the edited file: `.ts/.html/.css/.scss/.json/.md` → Prettier, plus `eslint --fix` for TypeScript. |
-| `block-dangerous.sh` | PreToolUse `Bash` | **yes (exit 2)** | Refuses `rm -rf`, `git push --force`/`--force-with-lease`, `git reset --hard`, `git clean -fdx`, history rewriting, `npm publish`, deleting the lockfile, rewriting Playwright visual baselines, and commands that look like a production deploy or a credential sent to a remote host. Prints why. |
-| `protect-files.sh` | PreToolUse `Edit\|Write` | **yes (exit 2)** | Refuses edits to `.env*` (templates excepted), the generated `libs/data-access/api-types/src/lib/types.ts`, the committed lockfile, `.claude/settings.json`, and key material. |
-| `run-affected-tests.sh` | PostToolUse `Edit\|Write` | no (exit 1 on failure) | Runs `nx test <project>` for the touched project when a `.ts` file changes. Silent when nothing is affected. **Never exits 2**: it surfaces a failure without cancelling the edit. |
+| `auto-format.sh` | PostToolUse `Edit\|Write` | no | Formats **only** the edited file. `.cs` → `dotnet format` scoped to the nearest `.csproj`. `.ts/.html/.scss/.css/.json/.md` → Prettier, plus `eslint --fix` for TypeScript. |
+| `block-dangerous.sh` | PreToolUse `Bash` | **yes (exit 2)** | Refuses `rm -rf`, `git push --force`/`--force-with-lease`, `git reset --hard`, `git clean -fdx`, history rewriting, `DROP DATABASE`/`TRUNCATE`, production connection strings, and production cloud operations. Prints why. |
+| `protect-files.sh` | PreToolUse `Edit\|Write` | **yes (exit 2)** | Refuses edits to `.env*` (templates excepted), `appsettings.Production.json`, **existing** EF Core migrations and the model snapshot, `infra/*/prod/**`, `.claude/settings.json`, and key material. |
+| `run-affected-tests.sh` | PostToolUse `Edit\|Write` | no (exit 1 on failure) | Runs the touched project's tests immediately — `dotnet test` for `.cs`, `nx test` for `.ts`. Silent when nothing is affected. **Never exits 2**: it surfaces a failure without cancelling the edit. |
 | `secret-scan.sh` | PostToolUse `Edit\|Write` + pre-commit | **yes (exit 2)** | Gitleaks on the changed file when installed; otherwise a built-in regex set for API keys, PEM blocks, connection strings with passwords, JWTs, and cloud credentials. Findings are printed redacted. |
+| `commit-msg.sh` | PreToolUse `Bash` on `git commit`, **and** as a git `commit-msg` hook | **yes (exit 2)** | Enforces [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): a known type, `: ` and a non-empty subject, no trailing full stop, a header of 100 characters or fewer, and a blank line before any body. Rejects subjects that say nothing (`fix: bug`). Leaves git's own merge/revert/fixup messages alone. Blocks rather than warns because the changelog and the version bump are derived from this history — see `CONTRIBUTING.md`. |
 | `sonar-pre-push.sh` | PreToolUse `Bash`, only on `git push` | **yes (exit 2)** | Enforces the SonarQube gate. Blocks while **any** Blocker/Critical/Major is open and prints the offending issues. **Fails closed** when SonarQube is unreachable or unconfigured. |
 | `session-handoff.sh` | Stop | never | Writes `docs/handoff/<date>-<session>.md` from `git status` and `git diff --stat` — no model call — and flags when `CLAUDE.md`, `docs/adr/`, or the OpenAPI snapshot look stale relative to what changed. **Reports only.** |
 
@@ -154,6 +166,7 @@ is precisely why the routing policy lives there and nowhere else.
 | Variable | Effect | When it is acceptable |
 |---|---|---|
 | `SONAR_GATE_SKIP=1` | Bypasses the SonarQube gate | **First-run bootstrap only, and it is a tech-lead decision — not a developer convenience.** Code pushed under the skip has not been analysed and must be scanned before merge. The hook says so loudly every time. |
+| `COMMIT_MSG_SKIP=1` | Bypasses the Conventional Commits check | A message you genuinely do not control — an automated merge commit, a tooling-generated revert. **Not** for "I will tidy it up later": the history is append-only in practice and you will not. |
 | `AJ_SKIP_TESTS_HOOK=1` | Skips `run-affected-tests` | While deliberately working on a known-red suite. |
 | `AJ_SKIP_FORMAT_HOOK=1` | Skips `auto-format` | While debugging the formatter itself. |
 | `AJ_SKIP_HANDOFF_HOOK=1` | Skips `session-handoff` | Throwaway exploratory sessions. |
@@ -169,7 +182,7 @@ decisions made deliberately, outside an agent session.
 ## Running the gate
 
 ```
-/qa          # everything local: lint, typecheck, test, build, audit, secret scan, Sonar
+/qa          # everything local: build, format, test, lint, typecheck, audit, secret scan, Sonar
 /review      # review the diff against the standards
 /pre-push    # the full gate + the readiness report
 ```
@@ -177,13 +190,8 @@ decisions made deliberately, outside an agent session.
 Or by hand:
 
 ```bash
-npm ci
-npx nx run-many -t lint --all
-npm run typecheck                      # no project defines an Nx `typecheck` target;
-                                       # the AOT production build is the other type gate
-npx nx run-many -t test --all
-npx nx build web
-npx nx e2e web-e2e
+cd src/backend  && dotnet build --no-incremental && dotnet format --verify-no-changes && dotnet test
+cd . && npx nx run-many -t lint typecheck test build
 gitleaks detect --no-banner --redact
 ```
 
@@ -197,7 +205,8 @@ time — see [`standards/git-approval-policy.md`](standards/git-approval-policy.
 ```
 /spec  ──►  human approves  ──►  /task  ──►  /implement (one task at a time)
                                                   │
-                                          /sync            (upstream API surface changed)
+                                          /new-migration   (schema changed)
+                                          /sync            (API surface changed)
                                                   │
                                           /qa ──► /review ──► /pre-push ──► ask
 ```
@@ -207,7 +216,9 @@ Each step has a longer-form workflow behind it:
 | Situation | Workflow |
 |---|---|
 | Building a new capability | [`workflows/new-feature.md`](workflows/new-feature.md) |
-| The upstream API surface changed | [`workflows/api-change.md`](workflows/api-change.md) |
+| Changing the API surface | [`workflows/api-change.md`](workflows/api-change.md) |
+| Changing the schema | [`workflows/database-change.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/workflows/database-change.md) |
+| Authoring one migration | [`workflows/ef-core-migration.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/workflows/ef-core-migration.md) |
 | Reviewing a diff | [`workflows/code-review.md`](workflows/code-review.md) |
 | Before a push | [`workflows/pre-push-quality-gate.md`](workflows/pre-push-quality-gate.md) |
 | Shipping to an environment | [`workflows/release.md`](workflows/release.md) |
@@ -218,6 +229,11 @@ Copy-paste starting points, already carrying the standards:
 
 - [`templates/adr.md`](templates/adr.md) — architecture decision record → `docs/adr/`
 - [`templates/pull-request.md`](templates/pull-request.md) — PR description + gate checklist
+- [`templates/ef-migration.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/templates/ef-migration.md) — the by-hand migration review
+- [`templates/domain-entity.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/templates/domain-entity.md) — a domain entity that enforces
+  its own invariants
+- [`templates/api-controller.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/templates/api-controller.md) — a thin versioned controller
+  with the full status-code surface
 - [`templates/angular-component.md`](templates/angular-component.md) — standalone + signals +
   OnPush + PrimeNG + generated types
 
@@ -230,8 +246,8 @@ Copy-paste starting points, already carrying the standards:
    linking the neighbouring standards.
 2. Write rules, not essays. "Every list endpoint is paginated with a server-side cap" is
    checkable. "Be mindful of performance" is not.
-3. Link it from the agents that need it (`agents/frontend-agent.md`,
-   `agents/frontend-engineer.md`) and from `commands/review.md` if reviewers should check it.
+3. Link it from the agents that need it (`agents/backend-agent.md`,
+   `agents/frontend-agent.md`) and from `commands/review.md` if reviewers should check it.
 4. If it changes how the whole repo works, add a line to the root `CLAUDE.md` too — that is
    what agents load first.
 5. If it is worth enforcing deterministically, it belongs in a **hook**, not only in prose. A

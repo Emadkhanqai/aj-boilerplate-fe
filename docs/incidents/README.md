@@ -53,7 +53,7 @@ function of the signal-to-noise ratio in them.
 
 ```
 2026-02-14-item-list-timeout-under-page-size.md
-2026-03-02-stale-env-js-sent-every-user-to-the-dev-role-picker.md
+2026-03-02-migration-dropped-owner-email.md
 ```
 
 The slug should describe the failure, not the fix, because the failure is what a future reader

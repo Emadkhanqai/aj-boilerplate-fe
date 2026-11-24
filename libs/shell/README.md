@@ -6,26 +6,17 @@ The authenticated application chrome: sidebar, top bar, and the routed content a
   `requiredCapability`, remembering that hiding a link is UX, not security.
 - `app-layout.ts` — the layout component the `authGuard`-protected route group renders into. It
   also owns the route -> page-title mapping (`metaForPath`), the redirect on session expiry, and
-  the "What's new" wiring below.
+  the "What's new" sweep: `unack(path)` on every `NavigationEnd`, `ack(ids)` on dismiss. That check
+  belongs here, not in a page — it must run on every route change whatever is mounted, and one
+  announcement can be scoped to several unrelated pages. Note that the pending list is only ever
+  set to a non-empty value and is cleared **only** on a deliberate dismiss; see
+  [`docs/whats-new.md`](../../docs/whats-new.md).
 - `sidebar.ts` / `top-bar.ts` — presentation only.
 
-Public routes (login, auth callback, signing out, 404) deliberately render OUTSIDE this shell.
+- `role-change/` — the blocking dialogs and the two watchers wired in `app.config.ts`:
+  `RoleChangeWatcher` polls `/auth/roles-version` every 15 s while the tab is visible (and after any
+  403) and, on a change, re-reads `/api/v1/me`: fewer capabilities blocks with a reload dialog,
+  more shows a toast. `AccessRevokedWatcher` opens the dialog whose only action is to sign out.
 
-## The "What's new" check lives here on purpose
-
-`app-layout.ts` runs an `effect` on every router `NavigationEnd` that asks
-`FeatureAnnouncementsApiService.unack()` whether anything is pending for the current path, and
-renders `<app-whats-new-modal>` when something is. It is at the shell and never inside a page so
-that every route is covered with no per-page wiring, and so one announcement can be scoped to
-several unrelated pages.
-
-Two things in that effect are load-bearing and easy to "tidy" into bugs:
-
-- The pending signal is **only ever set to a non-empty list, never cleared on success** — a fast
-  double-navigation racing the response would otherwise blank a modal the user is still reading.
-  It is cleared only in `onWhatsNewClosed`, on a deliberate dismiss.
-- `onWhatsNewClosed` **clears locally first, then POSTs**, so a failed acknowledgement still closes
-  the modal. Both error handlers are silent by design.
-
-Full detail, including how announcements are authored and previewed:
-[`docs/whats-new.md`](../../docs/whats-new.md).
+Public routes (login, signing out, access denied, 404) deliberately render OUTSIDE this shell. There
+is no `/auth/callback` route: the Auth service owns that path and nginx proxies `/auth/` to it.

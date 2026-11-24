@@ -27,18 +27,16 @@
   `enum`.
 - **All exported functions declare an explicit return type.**
 - Validate at the boundary: data crossing into the app from the network or storage is
-  `unknown` until it has been checked, even when a generated type claims otherwise —
-  `envelopeInterceptor` is the one place that does this for every API response (see
-  [`api-response-format.md`](api-response-format.md)).
+  `unknown` until it has been checked, even when a generated type claims otherwise.
 
 ## DTOs & backend sync
 
-- **Never hand-write a type that duplicates a backend contract.** The API's OpenAPI document is
-  the source of truth; generated types live in `libs/data-access/api-types` and come from
-  `npm run generate:api` (`openapi-typescript`).
+- **Never hand-write a type that duplicates a backend contract.** The API DTOs are the source
+  of truth; generated types live in `libs/data-access/api-types` and come from the backend
+  OpenAPI document.
 - **Never edit a generated file** — regenerate it with `/sync`.
-- See [`angular.md`](angular.md#api-layer--generated-never-hand-written).
+- See [`api-design.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/api-design.md) and [`angular.md`](angular.md).
 
 ## Related
 
-[`angular.md`](angular.md) · [`testing.md`](testing.md) · [`api-response-format.md`](api-response-format.md)
+[`angular.md`](angular.md) · [`api-design.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/api-design.md) · [`testing.md`](testing.md)

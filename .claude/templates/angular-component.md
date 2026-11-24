@@ -3,7 +3,7 @@
 Standalone · `OnPush` · signals · `inject()` · typed reactive forms · PrimeNG only · generated
 API types.
 
-**Read `../DESIGN.md` before writing any component.**
+**Read `./DESIGN.md` before writing any component.**
 
 ## The data-access service
 
@@ -129,7 +129,7 @@ protected submit(): void {
 ## Rules
 
 - **No `HttpClient` in a component** — always through `data-access/api-client`.
-- **Types come from `api-types`, generated from OpenAPI.** Never hand-write an API type;
+- **Types come from `api-types`, generated from OpenAPI.** Never hand-write a backend type;
   never edit a generated file; regenerate with [`/sync`](../commands/sync.md).
 - **Versioned endpoints only** (`/api/v1/...`).
 - **PrimeNG for every control.** No native `<select>`, no hand-rolled dropdown or dialog.

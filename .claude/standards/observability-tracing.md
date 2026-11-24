@@ -1,52 +1,55 @@
-# Standard: Observability & Tracing (frontend)
+# Standard: Observability & Tracing
 
-The frontend's job in observability is small and specific: carry correlation ids through, put
-`traceId` in front of the user when it helps, and never leak sensitive data into the browser
-console. Server-side tracing, spans, and the audit log are the API's concern, not this
-repository's.
+Logs, traces, and metrics are correlated end to end. Every response carries a `traceId` the
+user can quote to support, and that same id ties together the server-side telemetry.
 
 ## Correlation
 
-- **Every `ApiError` carries the `traceId`** the API returned with the failing response (see
-  [`api-response-format.md`](api-response-format.md)). Surface it in error UI that a user might
-  need to quote to support — e.g. "Something went wrong. Reference: `<traceId>`" — rather than
-  making them dig through devtools for it.
-- **Propagate W3C Trace Context (`traceparent`) on outbound calls** where the API expects it.
-  If a project's backend correlates via that header, it is attached in the same interceptor
-  chain that attaches the bearer token (`authInterceptor` /
-  `libs/data-access/api-client/src/lib/auth-interceptor.ts`), not scattered per call site.
-- A correlation id belongs to a single user-initiated action end to end: one `traceId` per
-  request/response pair, read once and either displayed or discarded — never generated
-  client-side to replace what the server returned.
+- **One correlation id per request.** Accept an inbound `X-Correlation-ID` from a trusted
+  caller; otherwise use `Activity.Current?.Id ?? HttpContext.TraceIdentifier`. Attach it to
+  the logging scope and return it as `traceId` in the `ApiResponse` envelope (see
+  [`api-response-format.md`](api-response-format.md)).
+- Propagate **W3C Trace Context** (`traceparent`) on every outbound call — identity provider,
+  integrations, email, and the database.
 
-## What never reaches the console or a client-side log
+## Tracing & metrics — OpenTelemetry
 
-- **Never `console.log` a bearer token, an `Authorization` header, a refresh token, or a raw
-  session object.** `libs/data-access/api-client` and `libs/auth` both hold tokens; neither
-  logs them, including in error paths — an error handler that dumps the failed request for
-  debugging must strip the `Authorization` header first.
-- **Never log full PII** (email, name, free-text business content) to the console in
-  production code. A `console.error` left in from development is a real information leak once
-  it ships — treat one found in review as a defect, not a nit.
-- Prefer structured, minimal error logging (`console.error('items:save failed', { status,
-  code, traceId })`) over dumping the whole error object or response body.
+- Instrument with **OpenTelemetry**: ASP.NET Core, `HttpClient`, and EF Core instrumentation
+  at minimum. Export via OTLP to the provider's backend (see [`cloud.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/cloud.md)) — the
+  exporter is configuration, the instrumentation is not.
+- **Custom domain telemetry on business events** — resource created, state transitioned,
+  integration call completed. Emit as spans and counters with the resource id and the actor's
+  role. Never put a restricted field value in a span attribute.
+- Track the golden signals per endpoint: request rate, latency (p50/p95/p99), error rate,
+  saturation — plus cache hit ratio and database call count per request.
 
-## Golden signals, from the front end
+## Structured logging
 
-Where the project has an application-performance/RUM tool wired in, the metrics that matter
-from the browser side:
+- **Structured properties, never string concatenation.** Standard fields: `traceId`,
+  `actorId`, `actorRole`, `route`, `statusCode`, `elapsedMs`, and the primary resource id
+  where relevant.
+- Levels: business 4xx → `Information` / `Warning`; unexpected 5xx → `Error` with full detail;
+  security events → a dedicated category.
+- **Never log** secrets, tokens, authorization headers, connection strings, full PII, or any
+  field the API itself would not return to that caller.
+- In Production, the logs hold the detail deliberately kept out of client responses (see
+  [`error-handling.md`](error-handling.md)).
+- Sampling is acceptable for high-volume success paths; **errors and security events are never
+  sampled out.**
 
-- **Error rate** — API failures surfaced per route/feature (drives the toast/inline-error
-  volume described in [`error-handling.md`](error-handling.md)).
-- **Latency** — perceived load time per route; the loading state in
-  [`error-handling.md`](error-handling.md#the-four-view-states) exists precisely so a slow
-  request doesn't read as a frozen page.
-- **Core Web Vitals** (LCP, INP, CLS) as the user-facing proxy for "does this feel fast."
+## Health
 
-None of this requires a specific vendor — the point is that these signals are visible
-somewhere, not that a particular tool is mandatory.
+- `/health/live` — the process is running.
+- `/health/ready` — dependencies are reachable (database, distributed cache, identity
+  provider). The platform's readiness probe uses it; a failing readiness check must take the
+  instance out of rotation, not crash it.
+
+## Audit vs telemetry
+
+The **audit log** is a compliance record and a first-class business output; telemetry is
+operational and disposable. They have different retention, different access control, and
+different schemas. Business-critical actions go to **both**.
 
 ## Related
 
-[`error-handling.md`](error-handling.md) · [`api-response-format.md`](api-response-format.md) ·
-[`security.md`](security.md)
+[`error-handling.md`](error-handling.md) · [`api-response-format.md`](api-response-format.md) · [`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md) · [`cloud.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/cloud.md)

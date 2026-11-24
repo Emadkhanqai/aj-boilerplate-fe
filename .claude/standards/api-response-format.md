@@ -1,92 +1,174 @@
-# Standard: API Response Format (client contract)
+# Standard: Standard API Response Format
 
-The API wraps every response — success or failure — in a shared envelope. This document
-describes that contract **from the client's side**: the shape the app receives, and how it is
-unwrapped so feature code never touches the envelope directly. How the server produces it is
-the backend's concern, not this repository's.
+Every API response — success or failure — uses a shared response envelope, so clients get a
+predictable shape with a correlation id and stable machine-readable error codes.
 
-## The envelope, as the client sees it
+## The envelope
 
-```ts
-// libs/data-access/api-types/src/lib/types.ts (generated — never hand-edited)
+Lives in `AjBoilerplate.Contracts.Common`.
 
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T | null;
-  message: string | null;
-  errors: string[] | null;
-  /** Stable, machine-readable error code. Never repurposed once published. */
-  code: string | null;
-  timestamp: string;
-  /** Correlation id for this request. Surface it in support-facing error detail. */
-  traceId: string | null;
+```csharp
+using System.Text.Json.Serialization;
+
+namespace AjBoilerplate.Contracts.Common;
+
+public sealed class ApiResponse<T>
+{
+    [JsonPropertyName("success")]
+    public bool IsSuccess { get; init; }
+
+    [JsonPropertyName("data")]
+    public T? Data { get; init; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+
+    [JsonPropertyName("errors")]
+    public IReadOnlyList<string>? Errors { get; init; }
+
+    [JsonPropertyName("statusCode")]
+    public int StatusCode { get; init; } = 200;
+
+    /// <summary>Stable, machine-readable error code. Never repurposed once published.</summary>
+    [JsonPropertyName("code")]
+    public string? Code { get; init; }
+
+    [JsonPropertyName("timestamp")]
+    public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
+
+    [JsonPropertyName("traceId")]
+    public string? TraceId { get; init; }
+
+    public static ApiResponse<T> Success(T data, string? message = null, int statusCode = 200)
+        => new() { IsSuccess = true, Data = data, Message = message, StatusCode = statusCode };
+
+    public static ApiResponse<T> Failure(
+        string message,
+        int statusCode = 400,
+        string? code = null,
+        IReadOnlyList<string>? errors = null)
+        => new() { IsSuccess = false, Message = message, Code = code, Errors = errors, StatusCode = statusCode };
 }
 
-export interface PagedResponse<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
+/// <summary>Non-generic variant for responses with no payload.</summary>
+public sealed class ApiResponse
+{
+    [JsonPropertyName("success")]
+    public bool IsSuccess { get; init; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+
+    [JsonPropertyName("errors")]
+    public IReadOnlyList<string>? Errors { get; init; }
+
+    [JsonPropertyName("statusCode")]
+    public int StatusCode { get; init; } = 200;
+
+    [JsonPropertyName("code")]
+    public string? Code { get; init; }
+
+    [JsonPropertyName("timestamp")]
+    public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;
+
+    [JsonPropertyName("traceId")]
+    public string? TraceId { get; init; }
+
+    public static ApiResponse Success(string? message = null, int statusCode = 200)
+        => new() { IsSuccess = true, Message = message, StatusCode = statusCode };
+
+    public static ApiResponse Failure(
+        string message,
+        int statusCode = 400,
+        string? code = null,
+        IReadOnlyList<string>? errors = null)
+        => new() { IsSuccess = false, Message = message, Code = code, Errors = errors, StatusCode = statusCode };
 }
 ```
 
-`PagedResponse<T>` arrives as the `data` of an `ApiResponse<PagedResponse<T>>` — a paged list
-endpoint is unwrapped exactly like any other endpoint.
+Paged reads use `PagedResponse<T>` carried as the `data` of an `ApiResponse<PagedResponse<T>>`:
 
-## Unwrapping — one place, never per-caller
-
-`envelopeInterceptor` (`libs/data-access/api-client/src/lib/envelope-interceptor.ts`) is the
-**only** place that reads `.success` / `.data`. It runs on every HTTP response:
-
-- **`success: true`** → the response body is replaced with `data`; every feature service and
-  component only ever sees the plain DTO.
-- **`success: false`** → thrown as an `ApiError` (`status`, `message`, `code`, `traceId`,
-  `body`), whether the envelope arrived on a 2xx or a non-2xx HTTP status — the API can report a
-  logical failure with `200 OK`, and the client must not assume `success` follows the HTTP
-  status.
-- A `Blob` response body (file downloads, `responseType: 'blob'`) is passed through unchanged —
-  it is never a JSON envelope.
-
-**No feature code reads `response.data` itself, and no feature code re-implements this unwrap.**
-If a new HTTP call bypasses `data-access/api-client`, it bypasses this contract too — which is
-exactly why hand-written HTTP clients are prohibited (see [`angular.md`](angular.md)).
+```csharp
+public sealed record PagedResponse<T>(
+    IReadOnlyList<T> Items,
+    int Page,
+    int PageSize,
+    long TotalCount)
+{
+    public int TotalPages => PageSize <= 0 ? 0 : (int)Math.Ceiling(TotalCount / (double)PageSize);
+}
+```
 
 ## Rules
 
-- **Every response the client receives from a versioned endpoint (`/api/v1/...`) is assumed to
-  be `ApiResponse<T>`-shaped.** A handler, mock, or contract test that returns a bare DTO is
-  wrong — it would break the app in a way the real API never would (see
-  [`testing.md`](testing.md) on MSW handlers).
-- **`code` is the value to switch on, never `message`.** `message` is prose for a toast or an
-  error banner; it is not stable across releases or locales and must never drive branching
-  logic.
-- **`traceId` is surfaced in user-facing error detail** wherever the failure isn't obviously
-  actionable by the user, so a support conversation can correlate the request (see
-  [`observability-tracing.md`](observability-tracing.md)).
-- **Never invent a bespoke error shape client-side.** `ApiError` is the one error type feature
-  code catches from an API call.
+- **Every successful API response uses `ApiResponse<T>`** (or `ApiResponse` when there is no
+  payload).
+- **Every failed API response uses `ApiResponse<T>` / `ApiResponse`.** No bespoke error shapes.
+- **`traceId` is always populated** from `Activity.Current?.Id ?? HttpContext.TraceIdentifier`
+  — set centrally in the response-wrapping result filter and the exception handler chain, not
+  per controller.
+- **Validation errors go in `errors`** (a flat list of human-readable messages); `code` carries
+  the stable machine-readable error code.
+- **`code` is stable and documented** (e.g. `VALIDATION_ERROR`, `NOT_FOUND`, `CONFLICT`,
+  `FORBIDDEN`, `RESOURCE_GONE`, `INTERNAL_ERROR`). Once published, a code is never repurposed.
+- **Never expose stack traces, SQL errors, or internal exception messages.** In production an
+  unexpected error returns a generic message + `code` + `traceId`; the detail goes to logs and
+  telemetry only (see [`error-handling.md`](error-handling.md)).
 
-## HTTP status codes the client switches on
+## HTTP status codes — the full table
 
-| Status | Meaning to the client | Envelope `code` (example) | Client handling |
+Applies to every endpoint. The `code` column is the value in the envelope's `code` field.
+
+| Status | When to use | Envelope `code` (example) | Body |
 |---|---|---|---|
-| **200 / 201 / 202** | Success | — | Unwrap `data`, render it |
-| **204 No Content** | Success, no body (e.g. delete) | — | Treat as success; no `data` to read |
-| **400 Bad Request** | Failed validation | `VALIDATION_ERROR` | Map `errors[]` onto form controls |
-| **401 Unauthorized** | Session is invalid — missing, expired, or revoked | `UNAUTHENTICATED` | `authInterceptor` attempts one silent refresh; if that fails, session-expired flow (see [`error-handling.md`](error-handling.md#401-session-expiry)) |
-| **403 Forbidden** | Authenticated, not permitted | `FORBIDDEN` | Route to the access-denied page; never retried |
-| **404 Not Found** | Resource does not exist, or is hidden from this caller | `NOT_FOUND` | Render a not-found state |
-| **409 Conflict** | Optimistic-concurrency mismatch (stale `rowVersion`), or another state conflict | `CONFLICT` | Show the reload-and-retry banner — never silently overwrite (see [`error-handling.md`](error-handling.md#409-conflict-optimistic-concurrency)) |
-| **410 Gone** | Resource permanently withdrawn | `RESOURCE_GONE` | Render a "no longer available" state, distinct from 404 |
-| **422 Unprocessable Entity** | Semantically invalid request the API understood but rejected | `VALIDATION_ERROR` (or a domain-specific code) | Same as 400 — map to the relevant field/banner |
-| **429 Too Many Requests** | Rate limited | `RATE_LIMITED` | Back off; surface a "try again shortly" message |
-| **500 Internal Server Error** | Unexpected server fault | `INTERNAL_ERROR` | Generic error toast with `traceId`; never retried automatically |
-| **503 Service Unavailable** | Dependency down / maintenance | `SERVICE_UNAVAILABLE` | Generic message; TanStack Query's default retry policy backs off (see [`angular.md`](angular.md#state--signals-first)) |
+| **200 OK** | Successful read, or an update that returns the new state | — | `ApiResponse<T>` with `data` |
+| **201 Created** | Resource created. **Must** set the `Location` header to the new resource | — | `ApiResponse<T>` with the created resource |
+| **202 Accepted** | Work accepted for asynchronous processing; not yet done. Return a status/polling URL | — | `ApiResponse<T>` describing the accepted job |
+| **204 No Content** | Success with deliberately no body (e.g. `DELETE`) | — | *(empty — no envelope)* |
+| **400 Bad Request** | Malformed request or failed validation | `VALIDATION_ERROR` | `errors[]` holds per-field messages |
+| **401 Unauthorized** | Missing, expired, or invalid credentials. The caller is *unauthenticated* | `UNAUTHENTICATED` | Generic message only |
+| **403 Forbidden** | Authenticated but not permitted — **and the caller is allowed to know the resource exists** | `FORBIDDEN` | Generic message only |
+| **404 Not Found** | Resource does not exist — **or exists but the caller must not learn that it does** (see below) | `NOT_FOUND` | Generic message only |
+| **409 Conflict** | State conflict: duplicate unique key, invalid state transition, **or an optimistic-concurrency failure** | `CONFLICT`, `CONFLICT` | Safe, business-meaningful message |
+| **410 Gone** | The resource *did* exist and is permanently, deliberately withdrawn | `RESOURCE_GONE` | Safe message |
+| **500 Internal Server Error** | Unhandled fault. Never leaks detail | `INTERNAL_ERROR` | Generic message + `traceId` |
+| **503 Service Unavailable** | Dependency down, or maintenance mode. Send `Retry-After` when known | `SERVICE_UNAVAILABLE` | Generic message |
 
-The full mapping from status/`code` to on-screen behaviour — including the four view states and
-the toast wiring — lives in [`error-handling.md`](error-handling.md).
+Also in use: **429 Too Many Requests** (`RATE_LIMITED`) from the rate limiter — see
+[`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md).
+
+### Convention: hide-as-404
+
+If revealing that a resource exists would itself leak information the caller is not entitled
+to, return **404, not 403**. Use 403 only when the caller is entitled to know the resource
+exists but not to act on it. Decide this per resource and write it down in the endpoint's
+OpenAPI description — inconsistency here is an information-disclosure bug.
+
+### Convention: 409 for optimistic concurrency
+
+Concurrency tokens (`rowversion`) surface to the client as an `ETag`; updates carry
+`If-Match`. A mismatch — the row changed since the caller read it — returns **409** with
+`code = CONFLICT` and a message telling the user to reload. Do **not** silently
+overwrite, and do not use 412 for this case unless the endpoint is documented as
+precondition-based; pick one and apply it consistently across the API.
+
+### Convention: 410 vs 404
+
+- **404** — "no such resource, as far as you are concerned." The default. Use it for unknown
+  ids, deleted-and-forgotten rows, and hide-as-404 cases.
+- **410** — "this existed, it is permanently gone, stop asking." Use it only where the client
+  benefits from the distinction: expired one-time links, retired API resources, purged
+  records. 410 is an admission that the identifier was once valid, so never use it where that
+  admission is itself a leak.
+
+## Interop with ProblemDetails
+
+RFC 9457 / RFC 7807 `ProblemDetails` remains valid for framework-level failures (model
+binding, routing 404s). Where both apply, prefer the `ApiResponse` envelope for
+application/business responses and keep `ProblemDetails` for pipeline/framework faults —
+ensuring `traceId` appears in both. Document both shapes in OpenAPI (see
+[`swagger-openapi.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/swagger-openapi.md)).
 
 ## Related
 
-[`error-handling.md`](error-handling.md) · [`observability-tracing.md`](observability-tracing.md) ·
-[`api-versioning.md`](api-versioning.md) · [`angular.md`](angular.md)
+[`error-handling.md`](error-handling.md) · [`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md) · [`observability-tracing.md`](observability-tracing.md) · [`api-versioning.md`](api-versioning.md)

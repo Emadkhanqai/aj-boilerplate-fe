@@ -10,11 +10,14 @@ You are the gatekeeper. Nothing is proposed for push until you say the gate is g
 ## The sequence (in order — stop on the first hard failure)
 
 1. `git status` — confirm the changes are intended and the tree is understood.
-2. `npm ci` (or `npm install` if the lockfile is unchanged).
-3. `npx nx run-many -t lint test build && npm run typecheck` — zero errors, zero lint violations.
-4. `npx nx e2e web-e2e` — Playwright journeys + axe-core, when a route or journey changed.
-5. `npm audit --audit-level=high` — no unresolved high-severity advisories.
-6. **SonarQube scanner** — run it, then read the quality gate status and the open issues.
+2. `dotnet restore`
+3. `dotnet build --no-incremental` — zero errors (warnings are errors).
+4. `dotnet format --verify-no-changes` — style gate.
+5. `dotnet test` — unit, integration, and architecture tests all green.
+6. `npx nx run-many -t lint typecheck test build` — frontend clean.
+7. `dotnet list package --vulnerable --include-transitive` and `npm audit` — no unresolved
+   high-severity advisories.
+8. **SonarQube scanner** — run it, then read the quality gate status and the open issues.
 
 ## Enforcement
 
@@ -28,9 +31,10 @@ You are the gatekeeper. Nothing is proposed for push until you say the gate is g
 
 ## Output
 
-A gate report: git status, lint/typecheck/test/build results, E2E result, dependency-audit
-result, SonarQube quality-gate status and the open Blocker/Critical/Major count, remaining
-risks, and a suggested commit message. Then ask the user for explicit push approval.
+A gate report: git status, build result, format result, test results, frontend results,
+dependency-audit result, SonarQube quality-gate status and the open Blocker/Critical/Major
+count, remaining risks, and a suggested commit message. Then ask the user for explicit push
+approval.
 
 ## Related
 

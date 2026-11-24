@@ -115,6 +115,7 @@ Dockerfile.*      text eol=lf
 docker-compose*.yml text eol=lf
 *.conf            text eol=lf
 nginx.conf        text eol=lf
+*.template        text eol=lf
 
 # ---------------------------------------------------------------------------
 # Dotfiles that carry no extension. `text=auto` already covers them, but they
@@ -222,7 +223,7 @@ yarn.lock               linguist-generated=true
 pnpm-lock.yaml          linguist-generated=true
 
 # Generated OpenAPI types. Source-controlled on purpose (the app must build
-# without a running API) but regenerated, never hand-edited — see ADR-0002.
+# without a running API) but regenerated, never hand-edited — see ADR-0004.
 libs/data-access/api-types/src/lib/types.ts linguist-generated=true
 
 # ---------------------------------------------------------------------------

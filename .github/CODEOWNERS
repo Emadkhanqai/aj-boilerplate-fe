@@ -76,7 +76,7 @@
 # The API seam.
 #
 # `libs/data-access/api-types/` is GENERATED from the OpenAPI document and must
-# never be hand-edited (ADR-0002); `libs/data-access/api-client/` is the only
+# never be hand-edited (ADR-0004); `libs/data-access/api-client/` is the only
 # code in the repository that talks HTTP. A change to either is a change to the
 # contract this app depends on, and a hand-written type slipped in here is
 # invisible in review unless somebody is looking for exactly that.
@@ -93,7 +93,6 @@
 # wrong `proxy_pass` or a missing security header ships silently.
 # ----------------------------------------------------------------------------
 /Dockerfile             @<your-org>/platform
-/nginx.conf             @<your-org>/platform
 /docker/                @<your-org>/platform
 
 

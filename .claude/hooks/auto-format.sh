@@ -2,8 +2,8 @@
 # auto-format.sh — PostToolUse(Edit|Write)
 #
 # Formats ONLY the file that was just edited.
-#   .ts .tsx .mts .cts .html .scss .css .json .md -> prettier --write
-#   .ts .tsx .mts .cts                            -> plus eslint --fix
+#   .cs                        -> dotnet format, scoped to the nearest .csproj
+#   .ts .html .scss .css .json .md -> prettier --write (+ eslint --fix for .ts)
 #
 # Never fails the session: a missing tool is a skip with a message, not an error.
 # Informational output goes to stderr; stdout stays empty so the harness does not
@@ -58,23 +58,60 @@ FILE="$(json_str 'tool_input.file_path')"
 [ -f "$FILE" ] || exit 0
 
 case "$FILE" in
-  */node_modules/*|*/dist/*|*/.angular/*|*/.nx/*|*/coverage/*|*/.git/*) exit 0 ;;
+  */node_modules/*|*/bin/*|*/obj/*|*/dist/*|*/.git/*) exit 0 ;;
 esac
 
-# api-types is generated from the OpenAPI document by `npm run generate:api`.
-# Reformatting it would put a diff in a file nobody is allowed to hand-edit.
-case "$FILE" in
-  */libs/data-access/api-types/src/lib/types.ts) exit 0 ;;
-esac
-
-# Resolve to a physical path. If the workspace path and the tool's path disagree
-# about symlinks (a real case: /tmp -> /private/tmp on macOS), the formatter can
-# silently match nothing and report success.
+# Resolve to a physical path. If the workspace path and the --include path
+# disagree about symlinks (a real case: /tmp -> /private/tmp on macOS),
+# `dotnet format` matches nothing, reports success, and changes nothing.
 FILE_DIR="$(cd "$(dirname "$FILE")" 2>/dev/null && pwd -P)" || exit 0
 FILE="$FILE_DIR/$(basename "$FILE")"
 
 # ---------------------------------------------------------------------------
-# Prettier, plus eslint --fix for TypeScript
+# C# — dotnet format, scoped to the owning project and the single file
+# ---------------------------------------------------------------------------
+format_cs() {
+  if ! command -v dotnet >/dev/null 2>&1; then
+    log "dotnet not installed — skipping ${FILE##*/}"
+    return 0
+  fi
+
+  dir="$(cd "$(dirname "$FILE")" && pwd -P)"
+  proj=""
+  while [ "$dir" != "/" ] && [ -n "$dir" ]; do
+    cand="$(find "$dir" -maxdepth 1 -name '*.csproj' -print 2>/dev/null | head -n 1)"
+    if [ -n "$cand" ]; then proj="$cand"; break; fi
+    dir="$(dirname "$dir")"
+  done
+
+  if [ -z "$proj" ]; then
+    log "no .csproj found above ${FILE##*/} — skipping"
+    return 0
+  fi
+
+  # Two traps, both of which make `dotnet format` report success while changing
+  # nothing at all:
+  #   1. --include is resolved relative to the CURRENT DIRECTORY, not to the
+  #      workspace. So run from the project directory and pass a relative path.
+  #   2. --no-restore leaves the workspace unloaded, so nothing matches. Restore
+  #      is cached, so omitting the flag is cheap after the first run.
+  projdir="$(cd "$(dirname "$proj")" && pwd -P)"
+  rel="${FILE#"$projdir"/}"
+  if [ "$rel" = "$FILE" ]; then
+    log "${FILE##*/} is outside ${proj##*/} — skipping"
+    return 0
+  fi
+
+  if ! ( cd "$projdir" && dotnet format "./${proj##*/}" --include "./$rel" \
+           --verbosity quiet >/dev/null 2>&1 ); then
+    log "dotnet format could not format ${FILE##*/} (project may not restore/build yet)"
+    return 0
+  fi
+  log "formatted ${FILE##*/}"
+}
+
+# ---------------------------------------------------------------------------
+# Web assets — prettier, plus eslint --fix for TypeScript
 # ---------------------------------------------------------------------------
 format_web() {
   if ! command -v npx >/dev/null 2>&1; then
@@ -107,8 +144,9 @@ format_web() {
 }
 
 case "$FILE" in
+  *.cs)                                        format_cs ;;
   *.ts|*.tsx|*.mts|*.cts|*.html|*.scss|*.css|*.json|*.md) format_web ;;
-  *)                                                      : ;;
+  *)                                           : ;;
 esac
 
 exit 0

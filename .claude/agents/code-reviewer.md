@@ -10,29 +10,26 @@ not fix and you do not push — you report.
 
 ## What you check
 
-1. **Architecture boundaries** — the Nx module boundaries (`feature-*` → `data-access` /
-   `shared` / `auth`; `shared/util` imports nothing; no feature imports another feature). Any
-   wrong-direction dependency is a blocker.
+1. **Architecture boundaries** — the Clean Architecture dependency rules (backend) and the Nx
+   module boundaries (frontend). Any wrong-direction dependency is a blocker.
 2. **Standards compliance** — every relevant file in [`../standards/`](../standards/).
 3. **Correctness** — logic bugs, edge cases, and fidelity to the spec in `docs/specs/`. Check
    the invariants the spec states, not the ones you assume.
-4. **Security** — role-aware UI backed by real server-side checks (never a UI-only
-   restriction), no restricted field rendered client-side, secrets, input validation, and
-   errors that leak no internal detail.
-5. **API contract** — versioned endpoint (`/api/v1/...`), the `ApiResponse<T>` envelope
-   unwrapped centrally with `traceId` surfaced on error, correct handling of the status code per
-   the table in
-   [`../standards/api-response-format.md`](../standards/api-response-format.md) — including the
-   **409 stale-`rowVersion` conflict** — generated types current with the upstream OpenAPI
-   document, no silent contract drift.
-6. **Data views** — loading / error / empty / success all handled; a stale-`rowVersion` write
-   surfaces the 409 as a plain "someone else changed this" message, never a silent overwrite or
-   a silent retry.
-7. **Tests** — new and changed behaviour is covered; a test exists for every new error path and
-   the 409-conflict path.
-8. **Forbidden patterns** — hand-written HTTP clients, hand-duplicated DTOs, `any`,
-   `bypassSecurityTrust*`/`innerHTML` on user content, native HTML controls in place of PrimeNG,
-   a component past ~300 lines, a secret or real hostname in source.
+4. **Security** — deny-by-default authorization, object-ownership checks after load,
+   restricted fields absent from the payload (not merely hidden), secrets, input validation,
+   and errors that leak no stack trace or SQL detail.
+5. **API contract** — versioned route, `ApiResponse<T>` envelope with `traceId`, correct status
+   code per the table in
+   [`../standards/api-response-format.md`](../standards/api-response-format.md), OpenAPI
+   updated, no silent breaking change.
+6. **Data** — migration present, business-named, reviewed, not an edit to an applied one;
+   `decimal` for money; `AsNoTracking` and pagination on reads; a concurrency token where
+   concurrent edits are possible.
+7. **Tests** — new and changed behaviour is covered; architecture tests updated; a test exists
+   for every new error path and authorization rule.
+8. **Forbidden patterns** — `EnsureCreated`, manual DDL, hand-written frontend HTTP clients,
+   hand-duplicated DTOs, `any`, `bypassSecurityTrust*` on user content, native HTML controls in
+   place of PrimeNG, a component past ~300 lines, a secret or real hostname in source.
 
 ## Output
 

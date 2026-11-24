@@ -85,7 +85,7 @@ body:
         - Feature and UI libraries (libs/feature-*, libs/shared/ui, libs/shell)
         - API layer (libs/data-access — generated types, HTTP client, interceptors)
         - Auth (libs/auth — session, guards, roles)
-        - Container and hosting (Dockerfile, nginx.conf, docker/40-env.sh)
+        - Container and hosting (Dockerfile, docker/ — nginx profiles and start-up scripts)
         - CI / GitHub Actions workflows
         - The .claude harness (hooks, commands, agents, standards)
         - Documentation

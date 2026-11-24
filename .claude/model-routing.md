@@ -60,9 +60,9 @@ Task: <task type> — cheapest sufficient tier: <FRONTIER|WORKHORSE>.
 | High-risk refactors (broad blast radius, hot paths) | **Frontier** |
 | Final pre-push review | **Frontier** |
 | Normal implementation / CRUD | **Workhorse** (Sonnet-class) |
-| Tests (unit / component / E2E) | **Workhorse** |
+| Tests (unit / integration / architecture / component) | **Workhorse** |
 | Frontend build / UI | **Workhorse** |
-| API-contract sync (regenerate types) | **Workhorse** |
+| Database migrations | **Workhorse** |
 | Static-analysis fixes | **Workhorse** |
 | Docs / config updates | **Workhorse** |
 | Routine search / file lookup / status reporting | **Workhorse** |

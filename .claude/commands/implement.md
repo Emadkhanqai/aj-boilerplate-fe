@@ -13,8 +13,9 @@ change.
    constrain it. If the spec is silent on a behaviour you need, **ask** — do not invent a
    business rule.
 2. Read the applicable files in [`../standards/`](../standards/), and the workflow that matches
-   the change: [`new-feature.md`](../workflows/new-feature.md) or
-   [`api-change.md`](../workflows/api-change.md).
+   the change: [`new-feature.md`](../workflows/new-feature.md),
+   [`api-change.md`](../workflows/api-change.md), or
+   [`database-change.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/workflows/database-change.md).
 3. If there is a task list, follow it **one task at a time**. Do not start task 3 because task
    2 "was easy".
 
@@ -22,21 +23,26 @@ change.
 
 - **Work on a branch, never `main`.** TDD where it fits: failing test → minimal code → green →
   refactor → commit.
-- Respect the Nx module boundaries: `feature-*` → `data-access` / `shared` / `auth`;
-  `shared/util` imports nothing; no feature imports another feature.
-- **Standalone components, OnPush, signals, `inject()`, typed reactive forms, PrimeNG only,
-  generated API types only.** Read `../DESIGN.md` before building UI.
-- **All HTTP through `libs/data-access/api-client`**, unwrapping the `ApiResponse<T>` envelope
-  centrally; a **409** stale-`rowVersion` response is surfaced as a plain conflict message, not
-  retried silently.
-- Start from the template rather than from scratch:
+- Respect the Clean Architecture boundaries and the Nx module boundaries.
+- **Backend:** DTOs only at the boundary — never bind EF Core entities; FluentValidation on
+  every request; `ApiResponse<T>` with `traceId`; versioned routes; deny-by-default
+  authorization with an object-ownership check after load; restricted fields removed by DTO
+  projection; `decimal` for money; audit append-only.
+- **Schema change** → an EF Core migration with a business-intent name, reviewed by hand. Never
+  edit an applied migration.
+- **Frontend:** standalone components, OnPush, signals, `inject()`, typed reactive forms,
+  PrimeNG only, generated API types only. Read `./DESIGN.md` before building UI.
+- Start from the templates rather than from scratch:
+  [`domain-entity.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/templates/domain-entity.md),
+  [`api-controller.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/templates/api-controller.md),
   [`angular-component.md`](../templates/angular-component.md).
 - Keep the diff to the task. An unrelated "while I was in here" fix belongs in its own commit.
 
 ## Finish
 
-- `npx nx run-many -t lint test build && npm run typecheck`.
-- If the upstream API surface changed: run [`/sync`](sync.md) to regenerate types.
+- `dotnet build && dotnet test`; `npx nx run-many -t lint typecheck test build` where the
+  frontend changed.
+- If the API surface changed: update OpenAPI and run [`/sync`](sync.md).
 - Run [`/qa`](qa.md), then [`/review`](review.md).
 - **Do not push.** Summarise what you did, what you verified (with the actual command output),
   and what is still open. Then wait for explicit approval.

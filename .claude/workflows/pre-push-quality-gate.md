@@ -17,23 +17,32 @@ automatically — it is a gate, not a reminder.
 git status
 git diff --stat
 
-# 2. Build, lint, and test
-npm ci
-npx nx run-many -t lint test build && npm run typecheck
+# 2. Backend
+cd src/backend
+dotnet restore
+dotnet build --no-incremental          # zero errors; warnings are errors
+dotnet format --verify-no-changes      # style gate
+dotnet test                            # unit + integration + architecture
+dotnet list package --vulnerable --include-transitive
+
+# 3. Frontend
+cd ../frontend
+npx nx run-many -t lint typecheck test build
 npx nx e2e web-e2e                     # when a route or journey changed
 npm audit --audit-level=high
 
-# 3. Secrets
+# 4. Secrets
 gitleaks detect --no-banner --redact
 
-# 4. SonarQube
-npx nx run-many -t test --coverage
-sonar-scanner \
-  -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
-  -Dsonar.host.url="$SONAR_HOST_URL" \
-  -Dsonar.token="$SONAR_TOKEN" \
-  -Dsonar.sources=apps,libs \
-  -Dsonar.javascript.lcov.reportPaths='coverage/*/lcov.info'
+# 5. SonarQube
+dotnet sonarscanner begin \
+  /k:"$SONAR_PROJECT_KEY" \
+  /d:sonar.host.url="$SONAR_HOST_URL" \
+  /d:sonar.token="$SONAR_TOKEN" \
+  /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
+dotnet build --no-incremental
+dotnet test --collect:"XPlat Code Coverage"
+dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 ```
 
 Never add `sonar.branch.name` or `sonar.pullrequest.*` to that scanner call. This boilerplate
@@ -73,7 +82,7 @@ report rather than ignoring it.
 
 ## After the gate is green
 
-1. Produce a gate report: git status, lint/typecheck/test/build results, E2E result, dependency
+1. Produce a gate report: git status, build, format, tests, frontend results, dependency
    audit, secret scan, SonarQube status, remaining risks.
 2. Suggest a commit message.
 3. **Ask the user for explicit approval to push.** Approval is per-push and non-transferable —

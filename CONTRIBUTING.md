@@ -182,7 +182,7 @@ Merge, revert, and fixup messages that git generates are left alone.
 feat(ui): show the stale-rowVersion conflict as a recoverable banner
 fix(web): stop the items grid refetching on every keystroke
 refactor(auth)!: rename SessionService.current to SessionService.user
-docs: record the three-repository sync mechanism in ADR-0007
+docs: record the three-repository sync mechanism in ADR-0011
 ci: scan the container image and publish an SBOM
 ```
 
@@ -231,7 +231,7 @@ change how every future change is made, in three repositories.
 - **Every hook that blocks needs a documented opt-out** with a name matching the existing
   ones (`SONAR_GATE_SKIP`, `COMMIT_MSG_SKIP`), and the opt-out must be loud when used. A
   gate with no escape hatch gets disabled wholesale the first time it is wrong.
-- **Document it in `.env.example` section 10 and in the table above** in the same pull
+- **Document it in `.env.example` (the local developer tooling section) and in the table above** in the same pull
   request.
 - **Never edit `.claude/settings.json`'s `extraKnownMarketplaces` or `enabledPlugins`**
   as a side effect of another change.
@@ -280,8 +280,8 @@ the kind of bug the derivation is prone to and the kind nobody sees in the full-
 The release and tagging convention is in [CHANGELOG.md](CHANGELOG.md). **The three
 repositories share a version number** — a tag here is the same content as that tag in the
 other two. The background is
-[ADR-0004](docs/adr/0004-three-repository-split.md) and
-[ADR-0007](docs/adr/0007-scripted-one-way-derivation-for-the-three-repositories.md).
+[ADR-0006](docs/adr/0006-three-repository-split.md) and
+[ADR-0011](docs/adr/0011-scripted-one-way-derivation-for-the-three-repositories.md).
 
 ---
 

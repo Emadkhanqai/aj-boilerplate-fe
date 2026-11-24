@@ -7,11 +7,22 @@ description: Run the full local quality gate — build, format, test, lint, type
 The complete local gate. Run it before [`/review`](review.md) and before proposing any push.
 **This command never pushes.**
 
-## Build, lint, and test
+## Backend
 
 ```bash
-npm ci
-npx nx run-many -t lint test build && npm run typecheck
+cd src/backend
+dotnet restore
+dotnet build --no-incremental                      # warnings are errors
+dotnet format --verify-no-changes                  # style gate
+dotnet test --collect:"XPlat Code Coverage"        # unit + integration + architecture
+dotnet list package --vulnerable --include-transitive
+```
+
+## Frontend
+
+```bash
+cd .
+npx nx run-many -t lint typecheck test build
 npx nx e2e web-e2e                                 # when a route or journey changed
 npm audit --audit-level=high
 ```

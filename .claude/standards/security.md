@@ -1,80 +1,71 @@
-# Standard: Security (frontend baseline)
+# Standard: Security (baseline)
 
-The frontend security baseline every project built on this boilerplate inherits. **Access
-control is enforced by the API, on every request, independently of anything the client does or
-shows.** This document covers what the client itself is responsible for: how it holds tokens,
-what it never ships, and how it avoids becoming the attack surface.
+The enterprise security baseline every project built on this boilerplate inherits. Project
+specific constraints are added in `docs/specs/` and recorded as ADRs — they never *relax* what
+is here.
 
-## Authentication (client side)
+## Authentication & identity
 
-- **OIDC Authorization Code + PKCE**, implemented in
-  `libs/auth/src/lib/providers/oidc-provider.ts` against any OIDC-compliant authority — no OIDC
-  client library is a dependency; the flow is native `fetch` + `crypto.subtle` against the
-  authority's discovery document.
-- **The identity provider authenticates only.** Authorization (roles/capabilities) is resolved
-  server-side (`GET /api/v1/me`) so the browser never decides what the signed-in user may do —
-  see `libs/auth/README.md` and [`owasp-security.md`](owasp-security.md).
-- **Tokens are held by the `auth` lib**, attached by `authInterceptor`
-  (`libs/data-access/api-client/src/lib/auth-interceptor.ts`). No component reads a token
-  directly.
-- **A 401 on a token-bearing request triggers exactly one silent refresh attempt, then session
-  expiry — never a silent retry loop.** Concurrent 401s share a single in-flight refresh
-  (`refreshInFlight` in `oidc-provider.ts`) so a burst of requests never replays the same
-  refresh token multiple times, which some providers treat as a reuse/replay and revoke the
-  whole session for.
-- **`state`/`nonce` are checked on the OIDC callback** to close CSRF and replay vectors on the
-  authorization-code exchange; a mismatch aborts sign-in rather than proceeding.
-- **Post-login redirect targets are validated same-origin** before use
-  (`libs/auth/src/lib/sanitize-return-path.ts`) — see
-  [`input-validation-sanitization.md`](input-validation-sanitization.md#urls-from-untrusted-input).
-- **Dev-mode auth** (a role picker with no real identity provider) is explicitly a
-  non-production path, gated by `window.__APP_AUTH_MODE__`, and must never be reachable in a
-  build that talks to a real API.
+- **Internal users:** corporate SSO with Microsoft Entra ID, run by the Auth service as a
+  server-side Authorization Code + PKCE flow. **The browser holds no token**, only an opaque
+  `HttpOnly` session cookie that nginx exchanges for a Keycloak JWT. The application stores **no
+  local credentials** and implements no password flow. Deprovisioning at the identity provider
+  removes access on the next refresh; removing a Keycloak role does the same, and the user is told
+  (access-revoked dialog). Sessions end after 8 h idle or 12 h from sign-in.
+- **Authorization:** **Keycloak** is the source of truth for roles, scopes, and permissions,
+  and is provider-independent — it works identically under either `CLOUD_PROVIDER` and inside USP (see
+  [`cloud.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/cloud.md)). Keycloak roles are mapped to ASP.NET Core authorization policies.
+- **External / anonymous surfaces:** if the project exposes one, access is a **single-purpose,
+  time-bound, revocable, scoped token**, not a guessable URL. Store a hash of the token, never
+  the token. An expired or revoked token grants nothing and the attempt is logged.
+- **Roles are enforced server-side, every time.** Client-side role awareness is UX only.
 
-## Authorization — UX only, never enforcement
+## Authorization
 
-- **Roles are enforced server-side, every time.** `libs/auth/src/lib/roles.ts` and
-  `capabilityGuard` exist to make the UI pleasant for a legitimate user, not to keep out an
-  illegitimate one — see [`owasp-security.md`](owasp-security.md).
-- **A disallowed action is only ever hidden or disabled — never trusted to be unreachable.**
-  The API rejects it independently if it is reached anyway (typed URL, replayed request,
-  tampered client state).
+- **Deny by default.** Every endpoint declares a policy; no anonymous business endpoint.
+- **Object-level checks after loading the resource** — never trust a client-supplied id
+  (IDOR/BOLA).
+- **Field-level protection by DTO projection.** When a field must not reach a given caller,
+  return a *different DTO* that cannot structurally carry it. Hiding it in the UI, or
+  returning it and trusting the client, is a vulnerability. A test must assert the field never
+  appears in a disallowed caller's response.
 
-## Secrets & configuration
+## Secrets & data
 
-- **No secrets in the repo, ever.** `apps/web/src/environments/*` hold build-time placeholders
-  (base URLs, feature flags) — never a real client secret, API key, or credential; there is no
-  such thing as a frontend secret that stays secret, since anything shipped to the browser is
-  visible to the browser.
-- **Real per-environment values arrive at container start, not at build time.**
-  `apps/web/public/env.js` is rewritten by `docker/40-env.sh` from environment variables when
-  the container starts, and is served with `Cache-Control: no-cache` (`nginx.conf`) so a stale
-  cached copy never serves a previous deployment's config. `docker/40-env.sh` also strips
-  quote/backslash/newline characters from every value before interpolating it into the
-  generated script — an env var is untrusted input to a script that runs before the app
-  bootstraps, and must not be able to break out of its string literal.
-- **The `secret-scan` hook is blocking.** A committed secret is treated as compromised: rotate
-  it first, then remove it from history.
-- Encrypt in transit everywhere — HTTPS only, no mixed content.
+- **No secrets in source, ever.** `dotnet user-secrets` locally; the provider's secret store
+  behind `ISecretsProvider` in the cloud (see [`cloud.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/cloud.md)).
+- The `secret-scan` hook and the CI Gitleaks job are both blocking. A committed secret is
+  treated as compromised: rotate first, then remove.
+- All text stored as Unicode; all timestamps in UTC.
+- Encrypt in transit everywhere; encrypt at rest using the platform's managed keys as a
+  minimum.
 
-## API & transport (client side)
+## API & transport
 
-- **HTTPS only.** No API call to a plaintext origin.
-- **Errors never leak stack traces or internal detail to the console in a way a user could
-  screenshot and share** — see [`error-handling.md`](error-handling.md) and
-  [`observability-tracing.md`](observability-tracing.md).
-- **Content Security Policy and standard security headers** are set at the serving layer
-  (`nginx.conf` / the platform serving the built app) — no inline `<script>`, no
-  `unsafe-eval`, and no relaxing CSP to make a library work without a documented reason.
-- The app calls the API same-origin via a reverse proxy (`nginx.conf` proxies `/api/` to the
-  backend) rather than cross-origin, which avoids most CORS/credential-leak footguns by
-  construction — see [`api-versioning.md`](api-versioning.md).
+- **HTTPS only. HSTS** in non-Development.
+- Errors never leak stack traces or internal detail (see
+  [`error-handling.md`](error-handling.md)).
+- Input validated server-side (see
+  [`input-validation-sanitization.md`](input-validation-sanitization.md)).
+- Parameterised queries only — EF Core does this by default; raw SQL must be parameterised and
+  justified in review.
+- Rate limiting, request body-size limits, and request timeouts on by default (see
+  [`middleware.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/middleware.md)).
+
+## Audit
+
+- **Append-only audit log** of every business-significant action: actor, timestamp, action
+  type, and prior → new values. Entries are never updated or deleted.
+- Security events (authentication failure, authorization denial, token revocation, use of an
+  expired token, configuration change) are logged as a distinct category with the `traceId`,
+  and without the sensitive value that triggered them.
 
 ## Supply chain
 
-- Pin dependencies; review transitive additions before they land in `package-lock.json`.
-- **`npm audit` runs in CI and blocks on high severity.**
-- No unvetted package enters the build because an agent or a quick fix suggested it.
+- Pin dependencies; review transitive additions.
+- `dotnet list package --vulnerable --include-transitive` and `npm audit` run in CI and block
+  on high severity.
+- No unvetted package enters the build because an agent suggested it.
 
 ## Quality gate
 
@@ -83,5 +74,4 @@ Security hotspots and vulnerabilities reported by SonarQube at Blocker/Critical/
 
 ## Related
 
-[`owasp-security.md`](owasp-security.md) · [`input-validation-sanitization.md`](input-validation-sanitization.md) ·
-[`error-handling.md`](error-handling.md) · [`sonarqube.md`](sonarqube.md)
+[`owasp-security.md`](owasp-security.md) · [`dotnet-security.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/dotnet-security.md) · [`cloud.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/cloud.md) · [`sonarqube.md`](sonarqube.md)

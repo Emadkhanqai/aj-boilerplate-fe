@@ -170,9 +170,7 @@ $REPORT
 Treat any value that reached a file as COMPROMISED:
   1. Rotate it at the source.
   2. Remove it from the file (and from git history if it was ever committed).
-  3. Supply it at runtime instead — see .claude/standards/security.md. Nothing in
-     apps/web/src/environments/ or apps/web/public/env.js holds a real value; the
-     deployment injects them through docker/40-env.sh.
+  3. Reference it from the secret store instead — see .claude/standards/cloud.md.
 
 If this is genuinely a placeholder, make it look like one (\${VAR}, <your-value>,
 example.com) so the scanner and the next reader both understand it.

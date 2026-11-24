@@ -1,301 +1,312 @@
-# The "What's new" feature spotlight
+# "What's new" feature announcements
 
-A modal that shows a user a newly-shipped feature **exactly once**, the first time they land on
-one of the URL prefixes that announcement is bound to. If several announcements are pending at the
-same moment, they chain into one carousel rather than stacking as separate popups.
+A server-driven way to spotlight a newly shipped feature to each user **exactly once**, the first
+time they land on a page the announcement is bound to.
 
-This is a real module you are meant to keep — unlike `libs/feature-items`, it carries no business
-domain and there is nothing in it to delete. It spans four libraries, and the split is the usual
-one:
+The backend owns the decision — which announcements are live, which routes they apply to, and who
+has already dismissed which — so a client only has to ask "anything to show here?" and report back
+"they closed it".
 
-| Library | File | Role |
-|---|---|---|
-| `shared/ui` | `libs/shared/ui/src/lib/whats-new-modal/` | The component. Pure presentation: takes a list in, emits ids out. |
-| `data-access/api-client` | `libs/data-access/api-client/src/lib/feature-announcements-api.service.ts` | The gateway. `unack(path)` and `ack(ids)`. |
-| `shared/util` | `libs/shared/util/src/lib/language.service.ts` | `pick(en, ar)` — which half of a paired field renders. |
-| `shell` | `libs/shell/src/lib/app-layout/app-layout.ts` | The wiring: the per-navigation check and the dismiss handler. |
+**Contents**
 
-Two documents sit either side of this one. [`docs/architecture.md`](architecture.md) covers each of
-those four files in its library's own section;
-[ADR-0005](adr/0005-bespoke-whats-new-modal-as-a-primeng-exception.md) records why the component is
-bespoke markup rather than a `p-dialog`.
+- [How it behaves](#how-it-behaves)
+- [The API](#the-api)
+- [Data model](#data-model)
+- [Where the code lives](#where-the-code-lives)
+- [The client side](#the-client-side)
+- [Adding an announcement (the day-2 workflow)](#adding-an-announcement-the-day-2-workflow)
+- [Retiring an announcement](#retiring-an-announcement)
+- [The two non-obvious correctness details](#the-two-non-obvious-correctness-details)
+- [What is deliberately not here](#what-is-deliberately-not-here)
 
 ---
 
-## How it is wired
+## How it behaves
 
-```mermaid
-flowchart TD
-  NAV["Router NavigationEnd"] --> EFF["app-layout effect<br/>(shell)"]
-  EFF -->|"unack(path)"| API["GET /api/v1/features/unack?path=…"]
-  API -->|"list.length > 0"| SIG["whatsNewFeatures signal"]
-  API -->|"empty list"| NOOP["signal left untouched"]
-  SIG --> MODAL["app-whats-new-modal<br/>(shared/ui)"]
-  MODAL -->|"Got it / X → closed(ids)"| CLR["signal set to []"]
-  CLR --> ACK["POST /api/v1/features/ack"]
-  MODAL -->|"backdrop click"| INERT["nothing happens"]
+1. An announcement row describes one feature: a title and body (English and Arabic), and a list of
+   URL path prefixes it may appear on — or an empty list, meaning "every route".
+2. On each route change the client asks `GET /api/v1/features/unack?path=<current path>`. The API
+   answers with the active announcements **this user** has not dismissed whose page list matches
+   that path.
+3. When the user closes whatever the client renders, it posts every id it showed to
+   `POST /api/v1/features/ack`. Those announcements never surface for that user again.
 
-  classDef quiet fill:#f2f2f2,stroke:#888,color:#333
-  class NOOP,INERT quiet
-```
+Acknowledgement is stored **server-side, per user** rather than in the browser. That is the point:
+dismissing on a laptop must not leave the announcement re-appearing on a phone, clearing site data
+must not resurrect it, and "how many people have seen this?" stays an answerable question because
+each dismissal is a real row.
 
-### The check runs at the shell, on every navigation
+---
 
-`AppLayoutComponent` holds an `effect` that reads a `path()` signal fed by the router's
-`NavigationEnd` events. Every time navigation completes and there is a session, it calls
-`unack()` with the current path. There is no per-page wiring anywhere, and there is nowhere to add
-any.
+## The API
 
-That placement is the design, not a convenience:
+Both endpoints require a signed-in caller and nothing more — `Policies.ReadAccess`, this project's
+widest policy, satisfied by every recognised role.
 
-- **Every route is covered by existing.** A page added next month inherits the behaviour without
-  opting in — and nobody has to remember to opt it in.
-- **One announcement can target several unrelated pages.** The client sends a path; the server
-  decides whether that path matches. The scope of an announcement is a server-side property, not a
-  decision spread across page components.
-- **It follows navigation, not mounting.** Moving between two routes served by the same component
-  still fires the check.
+### `GET /api/v1/features/unack?path=/reports/monthly`
 
-`AppLayoutComponent` renders only for the `authGuard`-protected route group, so the check never
-runs on the login, callback, or signing-out pages — there is no user to show an announcement to
-yet.
+Announcements to show, ordered by `DisplayOrder` then `CreatedAt` — with `Id` as a final tiebreak,
+so two announcements written in the same tick with the same order still come back in a stable
+sequence. An empty array means "nothing to show", and it is the normal answer.
 
-### Two details that look like bugs and are not
-
-**The pending list is only ever set to a non-empty value, and is never cleared on success.**
-
-```ts
-next: (list) => {
-  if (list.length > 0) this.whatsNewFeatures.set(list);
-},
-```
-
-The missing `else` is deliberate. The request is *not* suppressed while a modal is already open, so
-a fast double-navigation can land a newer response carrying nothing pending while the user is still
-reading the panel. An unconditional `set` would blank the modal mid-sentence. The signal is cleared
-in exactly one place — `onWhatsNewClosed`, on a deliberate dismiss.
-
-**Dismissal clears locally first, then POSTs.**
-
-`onWhatsNewClosed` sets the signal to `[]` *before* calling `ack()`. A failed acknowledgement
-therefore still closes the modal; the announcement simply re-surfaces on a later navigation and the
-user dismisses it again. A modal that will not go away because a background request failed is a far
-worse outcome than one shown twice.
-
-Both the `unack` and `ack` error handlers are empty on purpose. A spotlight is not critical UX, and
-a toast complaining about one is noise about something the user never asked for.
-
-### The backdrop is inert
-
-Clicking outside the panel does nothing. `onBackdrop()` is an empty method with a comment telling
-you not to "fix" it, and `whats-new-modal.spec.ts` has a test named
-*"does NOT dismiss when the backdrop is clicked"*.
-
-The reason is that dismissal is not a UI state change — it writes a permanent, per-user
-acknowledgement that follows the user to every device. It has to be a considered action, so only
-**Got it** or the close button spend it. This is the one place the app deliberately diverges from
-its own dialog convention, and it is why the component is not a `p-dialog` with
-`[dismissableMask]="false"`.
-
-### One dismiss acknowledges the whole carousel
-
-`dismiss()` emits **every** id in `features()`, not just the page the user happened to end on:
-
-```ts
-dismiss(): void {
-  const ids = this.features().map((f) => f.id);
-  this.closed.emit(ids);
+```jsonc
+{
+  "success": true,
+  "data": [
+    {
+      "id": "0f8c…",
+      "key": "search-v2",          // stable handle, never displayed
+      "titleEn": "Faster search",
+      "titleAr": null,             // null → fall back to the English field
+      "bodyEn": "Results now appear as you type.",
+      "bodyAr": null,
+      "displayOrder": 0,
+      "createdAt": "2026-08-03T10:05:48+00:00"
+    }
+  ],
+  "statusCode": 200,
+  "traceId": "…"
 }
 ```
 
-So a three-page carousel closed from page three sends one POST with three ids — and so does one
-closed from page one via the X. Nothing the user has been shown comes back.
-
----
-
-## Authoring an announcement
-
-**Shipping an announcement never touches component code.** The body is a light markdown the modal
-parses at render time, so the content is data end to end. If you find yourself editing
-`whats-new-modal.html` to say something new, stop.
-
-The format has exactly two rules:
-
-| A line that… | Renders as |
-|---|---|
-| starts with `- ` | a tinted benefit card |
-| is anything else non-blank | a centred paragraph |
-
-Blank lines are structural separators and render nothing of their own.
-
-Inside a benefit card:
-
-- **The leading emoji becomes the card icon.** It is matched by the Unicode
-  `\p{Extended_Pictographic}` property, not against a hardcoded list — so a glyph nobody
-  anticipated still works, and nobody has to extend an allow-list to ship an announcement. A
-  bullet line with no emoji falls back to a `•`.
-- **The first spaced em-dash (` — `) splits the card title from its description.** Spaces on both
-  sides, and it must be an em-dash (`—`), not a hyphen. With no em-dash, the whole line is the
-  title and the card renders without a description.
-- Cards cycle through five background tints in order, so consecutive rows read as distinct.
-
-A body that exercises both conventions:
-
-```text
-Set up a list the way you like it once, then jump straight back to it from the sidebar.
-
-- 🔖 Saved views — pin any combination of filters and sorting under a name you choose
-- ⚡ Instant search — results narrow as you type, no page reload in between
-- 🌙 Dark mode — follows your system setting automatically, or pick one and stay there
-```
-
-That renders as one paragraph above three tinted cards, each with its emoji lifted out into the
-icon slot.
-
-### Bilingual copy
-
-`FeatureAnnouncement` carries paired fields: `titleEn`/`titleAr` and `bodyEn`/`bodyAr`. The Arabic
-halves are nullable, so an announcement may ship English-only.
-
-`LanguageService.pick(en, ar)` in `shared/util` chooses between them, falling back through the
-other language before giving up on `''` — a missing Arabic body renders the English rather than an
-empty panel. The modal's own fixed chrome ("What's new", "Got it", "Next", "Previous") goes through
-the same `pick` helper, so it cannot drift out of step with the server-supplied copy.
-
-`LanguageService` is deliberately **not** an i18n framework — no catalogues, no plural rules, no
-locale-aware formatting. It exists because paired `*En`/`*Ar` API fields need something to choose
-between them. If the product needs real localisation, adopt a library and delete the service; do
-not grow it.
-
-### Writing the copy itself
-
-[`DESIGN.md`](../DESIGN.md) §9 applies here as it does everywhere: sentence case, verbs on
-buttons, no exclamation marks, no "Oops!". A spotlight is the one surface where enthusiasm is
-appropriate and also the one where it is most tempting to overdo — the card description should say
-what the user can now do, not how pleased the team is.
-
----
-
-## Previewing it without a backend
-
-`apps/web/src/mocks/handlers.ts` carries **one sample announcement**, so the module is visible in
-demo mode with no API at all:
-
-```bash
-npx nx serve web --configuration=demo
-```
-
-Sign in with any of the role-picker users and the modal appears on the first authenticated route.
-Its body deliberately exercises both authoring conventions — a paragraph and three emoji bullet
-lines — so the preview shows the parser working rather than a placeholder.
-
-**This is a mock, not seed data.** It lives in the MSW handler array and nowhere else. No rows are
-seeded into any database by this repository, and that was an explicit requirement rather than an
-oversight: the real announcements are records the API owns, and a boilerplate that quietly inserted
-one would be making a product decision on behalf of whoever adopts it.
-
-Two consequences of it being in-memory:
-
-- The acknowledged-id set is per browser session, so **a page reload replays the announcement**.
-  That is what makes the demo build deterministic — the same as the item store beside it. The real
-  API persists acknowledgement per user, so it survives reloads and other devices.
-- `resetAnnouncements()` is exported for tests that need a clean slate.
-
-The mock announcement is returned regardless of the requested path, because it carries no page
-restriction. Path matching is the server's job, and the mock does not simulate it. If you need to
-see the carousel, add a second entry to `seedAnnouncements()` — the modal switches on
-`total() > 1` and grows dots, a counter, and Previous/Next by itself.
-
----
-
-## What the client expects from the API
-
-Two endpoints, both versioned, both behind the standard `ApiResponse<T>` envelope that
-`envelopeInterceptor` unwraps before any of this code sees it.
-
-### `GET /api/v1/features/unack?path=<current-path>`
-
-Returns the announcements that are active, **not yet acknowledged by the calling user**, and whose
-registered page prefixes match `path`.
-
-All three filters are the server's responsibility. The client holds no page list, no acknowledgement
-state, and no ordering logic — it sends a path and renders what comes back. The service normalises
-nothing itself and expects the server to normalise the path before matching, so `..` segments cannot
-be used to make an announcement fire on an unrelated route.
-
-Each item:
-
-| Field | Type | Notes |
-|---|---|---|
-| `id` | `string` | What `ack` sends back. |
-| `key` | `string` | Stable machine identifier for whoever authors the announcement. Never shown. |
-| `titleEn` | `string` | |
-| `titleAr` | `string \| null` | Nullable — English-only announcements are allowed. |
-| `bodyEn` | `string` | The light markdown described above. |
-| `bodyAr` | `string \| null` | Nullable. |
-| `displayOrder` | `number` | Lower shows first when several are pending. **The server sorts**; the client renders the array as received. |
-| `createdAt` | `string` | ISO 8601. |
-
-An envelope whose `data` is `null` unwraps to `null`, and the service maps that to `[]` so "nothing
-pending" never becomes a null check at the call site.
+`path` is treated as a path and nothing else: any query string or fragment is discarded, and `.` /
+`..` segments are resolved, **before** it is compared against a page list. Omitting it means `/`.
 
 ### `POST /api/v1/features/ack`
 
-Body `{ "featureIds": ["…"] }`, response `204 No Content`.
+```jsonc
+{ "featureIds": ["0f8c…", "1a2b…"] }
+```
 
-Must be **idempotent** — ids the user has already acknowledged are skipped silently, because a
-double-dismiss is an ordinary event here, not an error. The client does not read the response and
-does not surface a failure.
-
-### The temporary type
-
-`FeatureAnnouncement` is declared by hand in `feature-announcements-api.service.ts`. That is the
-one documented exception to *"never hand-write an API type"*
-([ADR-0002](adr/0002-openapi-generated-frontend-types.md)), and it exists only because this endpoint
-is not in the OpenAPI document yet — there is nothing to generate from.
-
-When the API publishes it:
-
-1. `npm run generate:api` (or [`/sync`](../.claude/commands/sync.md)).
-2. Delete the local `FeatureAnnouncement` interface.
-3. Import it from `@aj-boilerplate/data-access/api-types` instead, and fix the two import sites
-   (`app-layout.ts`, `whats-new-modal.ts`) plus the MSW handler.
-
-Left in place, it becomes exactly the duplicate declaration of a server contract that ADR-0002
-exists to prevent.
+Answers **204 No Content** with no body. Idempotent: ids this user already acknowledged are skipped,
+and an id naming no announcement is ignored rather than failing the batch. An empty array is an
+accepted no-op. Send every id that was shown in one request, not one request per id.
 
 ---
 
-## Changing the component
+## Data model
 
-Read [ADR-0005](adr/0005-bespoke-whats-new-modal-as-a-primeng-exception.md) first. The short
-version: this is the workspace's **only** sanctioned exception to PrimeNG-only and to token-driven
-styling, it is bounded to that one directory, and it does **not** extend to accessibility — the
-component carries `role="dialog"`, `aria-modal`, `aria-labelledby`, a labelled close button, and
-`role="tab"` / `aria-selected` dots itself, precisely because PrimeNG is not there to supply them.
-Anything you add must keep the axe suite green with no rules disabled.
+Two tables. Neither is written by an API endpoint except `feat_Acknowledgements`, one row at a time,
+on behalf of the caller.
 
-The stylesheet minifies to roughly 7.8 kB against an `anyComponentStyle` budget of 8 kB warning /
-10 kB error. There is not much headroom, and the correct response to exceeding it is to cut CSS,
-not to raise the budget again.
+### `feat_Features` — one row per announcement
 
-The component's seven keyframe animations honour `prefers-reduced-motion`, as
-[`DESIGN.md`](../DESIGN.md) §8 requires: entrances are dropped so the panel appears already in its
-final state, the ambient loops stop, and only sub-200ms hover feedback remains. The bespoke-markup
-exception covers styling, never accessibility, so anything you add here must do the same.
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | `uniqueidentifier` (PK) | Assigned by the application, not the database. |
+| `Key` | `nvarchar(80)` | **Unique.** Stable machine handle, e.g. `search-v2`. Never displayed. |
+| `TitleEn` | `nvarchar(200)` | Required. |
+| `TitleAr` | `nvarchar(200)` | Null falls back to `TitleEn`. |
+| `BodyEn` | `nvarchar(2000)` | Required. |
+| `BodyAr` | `nvarchar(2000)` | Null falls back to `BodyEn`. |
+| `PagesJson` | `nvarchar(1000)` | JSON array of path prefixes, e.g. `["/reports","/settings"]`. `[]` = every route. |
+| `IsActive` | `bit` | Soft on/off. False retires it without losing history. |
+| `DisplayOrder` | `int` | Lower shows first; ties break by `CreatedAt`. |
+| `CreatedAt` / `UpdatedAt` | `datetimeoffset(7)` | From `AuditedEntity`. |
+| `RowVersion` | `rowversion` | From `AuditedEntity`. |
 
-`whats-new-modal.spec.ts` covers the accessibility wiring, the carousel, the inert backdrop, the
-one-POST-acknowledges-all rule, and every branch of the body parser. It is the file to extend
-before changing behaviour, and it is where the intent of the odd-looking decisions above is pinned
-down.
+Indexes: unique on `Key`; `(IsActive, DisplayOrder)` covering the hot-path lookup.
+
+### `feat_Acknowledgements` — one row per (user, announcement) dismissal
+
+| Column | Type | Notes |
+|---|---|---|
+| `Id` | `uniqueidentifier` (PK) | |
+| `UserId` | `nvarchar(128)` | The identity provider's subject identifier, verbatim. **No foreign key** — users live in the IdP, not in this schema. |
+| `FeatureId` | `uniqueidentifier` | FK → `feat_Features.Id`, **ON DELETE CASCADE**. |
+| `AcknowledgedAt` | `datetimeoffset(7)` | |
+| `CreatedAt` / `UpdatedAt` / `RowVersion` | | From `AuditedEntity`. |
+
+Indexes: **unique on `(UserId, FeatureId)`** — this is a correctness constraint, not tuning; plus a
+non-unique index on `FeatureId` for the cascade.
 
 ---
 
-## Related
+## Where the code lives
 
-[`docs/architecture.md`](architecture.md) ·
-[ADR-0005](adr/0005-bespoke-whats-new-modal-as-a-primeng-exception.md) ·
-[ADR-0002](adr/0002-openapi-generated-frontend-types.md) ·
-[`DESIGN.md`](../DESIGN.md) ·
-[`libs/shared/ui/README.md`](../libs/shared/ui/README.md) ·
-[`docs/api/README.md`](api/README.md)
+| Layer | File | Responsibility |
+|---|---|---|
+| Domain | `Features/FeaturePath.cs` | Canonicalises a request path. Security control — see below. |
+| Domain | `Features/FeatureAnnouncement.cs` | The aggregate, plus `Targets(path)` — "do I apply to this route?" |
+| Domain | `Features/FeatureAcknowledgement.cs` | One user's dismissal. |
+| Application | `Features/FeatureAnnouncementService.cs` | The two use cases. |
+| Application | `Features/IFeatureAnnouncementRepository.cs` | Persistence port. |
+| Application | `Features/FeatureValidators.cs` | FluentValidation on both requests. |
+| Contracts | `Features/FeatureContracts.cs` | The wire DTOs. |
+| Infrastructure | `Persistence/FeatureAnnouncementRepository.cs` | EF Core implementation. |
+| Infrastructure | `Persistence/Configurations/Feature*Configuration.cs` | MSSQL mapping and indexes. |
+| Api | `Controllers/FeaturesController.cs` | Routing, authorization, DTO mapping. |
+
+The Application layer returns its own `FeatureAnnouncementDto`; the Api maps it to
+`FeatureAnnouncementResponse`. That is not ceremony — the architecture tests forbid Application from
+referencing Contracts, so a breaking wire change cannot ripple into the use cases.
+
+Covered by `FeaturePathTests`, `FeatureAnnouncementTests`, and `FeatureAnnouncementServiceTests` in
+`AjBoilerplate.UnitTests`, and end to end by `Api/FeaturesApiTests.cs` in
+`AjBoilerplate.IntegrationTests`.
+
+---
+
+## The client side
+
+Nothing above assumes a particular client — the API is the whole contract. This repository's Angular
+app is one implementation of it, in four pieces, none of which live in a feature library:
+
+| Piece | Path (under `./`) | Responsibility |
+|---|---|---|
+| Gateway | `libs/data-access/api-client/src/lib/feature-announcements-api.service.ts` | `unack(path)` and `ack(ids)`. A null envelope payload becomes `[]`, so no caller writes a null check. |
+| Modal | `libs/shared/ui/src/lib/whats-new-modal/` | The carousel: hero band, benefit cards, pagination dots. |
+| Language | `libs/shared/util/src/lib/language.service.ts` | `pick(en, ar)` — chooses a paired field for the current locale, falling back rather than rendering a blank. |
+| Wiring | `libs/shell/src/lib/app-layout/app-layout.ts` | Calls `unack` on every `NavigationEnd`; posts `ack` on dismiss. |
+
+**Why the shell.** The lookup has to run on every route change whatever page is mounted, and one
+announcement can be scoped to several unrelated pages. Mounting it once in the authenticated layout
+means every page is covered with no per-page work, and no feature library knows the module exists.
+
+**Body conventions.** The server sends plain text and never interprets it. This client chooses to
+read a light markdown, which is a client decision another client is free to ignore:
+
+```text
+Set up a list the way you like it once, then jump back to it from the sidebar.
+
+- 🔖 Saved views — pin any combination of filters and sorting under a name you choose
+- ⚡ Instant search — results narrow as you type
+```
+
+A line starting `- ` becomes a tinted benefit card; a leading emoji becomes its icon, and the first
+spaced em dash (` — `) splits the card title from its description. Every other non-empty line
+becomes a centred paragraph. Blank lines separate and render nothing.
+
+**Two client behaviours that look like bugs.**
+
+1. **The backdrop is inert.** `onBackdrop()` is an empty method with a comment saying so.
+   Acknowledgement is permanent and applies on every device, so it may only be written on an
+   explicit "Got it" or close — a stray click outside the panel is not "I have read this".
+2. **The pending list is never cleared on success.** The lookup only ever *sets* a non-empty
+   result. A fast double-navigation can land a newer, empty response while the modal is open, and
+   clearing on it would blink an open modal away mid-read. The list is cleared in exactly one
+   place — `onWhatsNewClosed`, on a deliberate dismiss — which clears first and *then* POSTs, so a
+   failed `ack` still leaves the popup closed and the server simply re-offers it later.
+
+Both the lookup and the acknowledgement fail silently. A feature popup is non-critical UX; a toast
+about it would be worse than the failure.
+
+**Offline demo.** `apps/web/src/mocks/handlers.ts` answers both endpoints with one sample
+announcement, so `npx nx serve web --configuration=demo` shows the spotlight with no backend and no
+database. That sample is a **browser mock, not seed data** — see
+[What is deliberately not here](#what-is-deliberately-not-here). Its acknowledgement set is
+in-memory, so a reload replays the announcement, which is what makes the demo deterministic.
+
+The modal is the codebase's one sanctioned exception to the PrimeNG-only rule: bespoke markup and a
+bespoke stylesheet, with only its icons from PrimeIcons. The reasoning and the costs are in
+[ADR-0007](adr/0007-bespoke-whats-new-modal.md).
+
+---
+
+## Adding an announcement (the day-2 workflow)
+
+Announcements are **content, not user input**: there is no create endpoint, no admin screen, and no
+seed data in the schema migration. Shipping one is a data-only change that goes through the same
+review and the same deployment as any other schema change.
+
+Generate an empty migration and put a single `INSERT` in its `Up`:
+
+```bash
+dotnet ef migrations add AddSearchV2Announcement \
+  --project src/AjBoilerplate.Infrastructure \
+  --startup-project src/AjBoilerplate.Api \
+  --output-dir Persistence/Migrations
+```
+
+```csharp
+protected override void Up(MigrationBuilder migrationBuilder) =>
+    migrationBuilder.Sql("""
+        INSERT INTO feat_Features
+            (Id, [Key], TitleEn, TitleAr, BodyEn, BodyAr, PagesJson, IsActive, DisplayOrder, CreatedAt)
+        VALUES
+            (NEWID(), 'search-v2', 'Faster search', NULL,
+             'Results now appear as you type.', NULL,
+             '["/reports","/settings"]', 1, 0, SYSUTCDATETIME());
+        """);
+
+protected override void Down(MigrationBuilder migrationBuilder) =>
+    migrationBuilder.Sql("DELETE FROM feat_Features WHERE [Key] = 'search-v2';");
+```
+
+Notes:
+
+- **Give `Down` the matching `DELETE`.** A migration that cannot be rolled back is not finished, and
+  the cascade removes the acknowledgements with it.
+- **Pick a new `Key`.** It is unique, so a copy-pasted one fails the migration rather than silently
+  shipping a duplicate — which is the intent.
+- **Set `DisplayOrder` above the highest existing value** unless you specifically want the new
+  announcement to interrupt the order of ones already pending.
+- `PagesJson` must be a JSON array of strings. An unreadable value degrades to "matches every route"
+  rather than throwing, so a typo here is loud in behaviour but never an outage.
+- No code changes anywhere — that is the whole point of the design.
+
+---
+
+## Retiring an announcement
+
+Set `IsActive = 0`. The row and every acknowledgement of it survive, so the history stays
+queryable and the announcement simply stops being returned:
+
+```sql
+UPDATE feat_Features SET IsActive = 0, UpdatedAt = SYSUTCDATETIME() WHERE [Key] = 'search-v2';
+```
+
+Delete the row only when you want the history gone too — the cascade will take the acknowledgements
+with it.
+
+---
+
+## The two non-obvious correctness details
+
+Do not "simplify" either of these. Two more live on the client, for the same reason — see
+[The client side](#the-client-side).
+
+### 1. The path-traversal guard in `FeaturePath.Normalize`
+
+Page matching is a prefix comparison, and a prefix comparison against an **unresolved** path is
+exploitable. A caller sending `path=/reports/../admin` produces a string that literally starts with
+`/reports` — so an announcement scoped to the reports area would fire on what actually resolves, in
+the browser and everywhere else, to `/admin`.
+
+`Normalize` therefore resolves `.` and `..` segments on a stack (and drops the query string and
+fragment) before any comparison happens, and `..` can never walk above the root. `Targets` applies it
+itself rather than trusting a caller to have done so; normalisation is idempotent, so applying it
+twice costs nothing.
+
+Covered by `FeaturePathTests` and `FeatureAnnouncementTests`, and end to end in `FeaturesApiTests`.
+
+### 2. Idempotency is computed in application code, not caught from the database
+
+`AcknowledgeAsync` reads which of the requested ids this user has already acknowledged and inserts
+only the remainder. A double-click or a retried request therefore writes nothing and returns 204 —
+rather than raising a unique-constraint violation that would have to be caught, classified by SQL
+error number, and translated back into the success it always was.
+
+The unique index on `(UserId, FeatureId)` stays as the authoritative backstop for the one case the
+application check cannot cover: two requests racing past it at the same instant. That is a real
+constraint doing real work, not a duplicate of the application check.
+
+---
+
+## What is deliberately not here
+
+- **No seed row.** `20260803100548_AddFeatureAnnouncements` creates `feat_Features`,
+  `feat_Acknowledgements`, and their four indexes — and inserts nothing. An empty announcements
+  table is the correct state for a fresh clone, and the module is simply silent until a later
+  migration adds a row. The sample announcement in `apps/web/src/mocks/handlers.ts` is a **browser
+  mock for the offline demo build, not seed data**: it never reaches a database, and deleting it
+  changes nothing about a real deployment. Do not conflate the two — a "sample" row in a schema
+  migration is exactly the thing this design avoids, because it would appear in every environment
+  the migration is applied to, including production.
+- **No write API.** Announcements arrive by migration. Adding a create endpoint would mean building
+  an authoring UI, an approval path, and an audit trail for what is a handful of rows a year.
+- **No per-browser storage.** See [How it behaves](#how-it-behaves).
+- **No rendering opinion.** The API returns text and lets the client decide how to present it. The
+  body is plain text; a client may adopt its own light-markup conventions, and the server will not
+  interpret them either way. The ones this repository's Angular app uses are in
+  [The client side](#the-client-side).

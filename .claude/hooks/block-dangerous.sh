@@ -84,27 +84,51 @@ if m 'git\s+(branch\s+-D|update-ref\s+-d|reflog\s+expire|filter-branch|filter-re
         "History surgery is a human decision made deliberately, outside an agent session."
 fi
 
-# --- Destructive package / lockfile operations -------------------------------
-if m '(^|[;&|(]|\s)npm\s+publish\b'; then
-  block "npm publish pushes a package to a registry" \
-        "Publishing is a release step a human performs deliberately, not an agent action."
+# --- Destructive SQL --------------------------------------------------------
+if m 'DROP\s+(DATABASE|SCHEMA)\b'; then
+  block "DROP DATABASE / DROP SCHEMA destroys data" \
+        "Schema changes go through a reviewed EF Core migration — see /new-migration."
 fi
-if m '(^|[;&|(]|\s)rm\s+[^;&|]*package-lock\.json'; then
-  block "deleting package-lock.json discards the reproducible dependency graph" \
-        "Change dependencies with 'npm install <pkg>' and commit the resulting lockfile diff."
+if m 'TRUNCATE\s+(TABLE\s+)?[A-Za-z_\[]'; then
+  block "TRUNCATE empties a table with no recoverable log" \
+        "Use a scoped DELETE inside a transaction, or a reviewed migration."
 fi
-
-# --- Destructive browser-automation / test-baseline operations ---------------
-if m '(--update-snapshots|-u(\s|$))' && m '(playwright|nx\s+e2e|web-e2e)'; then
-  block "rewriting the Playwright visual baselines hides the failure it should surface" \
-        "Look at the failing diff. A self-updating baseline asserts nothing."
+if m 'DROP\s+TABLE\b'; then
+  block "DROP TABLE destroys data" \
+        "Express the change as an EF Core migration so it is reviewed and reversible."
 fi
 
-# --- Production deployment / hosting operations ------------------------------
-if m '(^|[;&|(]|\s)(gcloud|az|aws|kubectl|helm|vercel|netlify|firebase)\b' \
-   && m '(prod|production)'; then
-  block "deployment command targets a production environment" \
-        "Production changes go through the reviewed deployment pipeline, never an agent session."
+# --- Production connection strings ------------------------------------------
+if m '(Server|Data\s*Source|Host)\s*=[^;]*(prod|production)'; then
+  block "connection string points at a production database" \
+        "Agents work against local or development databases only."
+fi
+if m '(Password|Pwd)\s*=\s*[^;[:space:]]+' && m '(Server|Data\s*Source|Initial\s*Catalog)\s*='; then
+  block "connection string contains an inline password" \
+        "Use dotnet user-secrets locally and the provider secret store in the cloud."
+fi
+
+# --- Production cloud operations --------------------------------------------
+if m '(^|[;&|(]|\s)gcloud\b' && m '(--project[= ][^ ]*(prod|prd)|--configuration[= ][^ ]*prod)'; then
+  block "gcloud command targets a production project" \
+        "Production changes go through the reviewed deployment pipeline."
+fi
+if m '(^|[;&|(]|\s)az\b' && m '(prod|production)'; then
+  block "az command references a production resource" \
+        "Production changes go through the reviewed deployment pipeline."
+fi
+if m '(^|[;&|(]|\s)(kubectl|helm)\b' && m '(prod|production)'; then
+  block "cluster operation targets a production context or namespace" \
+        "Production changes go through the reviewed deployment pipeline."
+fi
+if m '(^|[;&|(]|\s)terraform\s+(apply|destroy)' || m '(^|[;&|(]|\s)az\s+deployment\s+.*create'; then
+  block "infrastructure apply/destroy from an agent session" \
+        "Run 'terraform plan' / a what-if instead; applying is a pipeline step."
+fi
+if m 'gcloud\s+.*(sql\s+instances\s+delete|projects\s+delete)' \
+   || m 'az\s+.*(group\s+delete|sql\s+db\s+delete)'; then
+  block "cloud resource deletion" \
+        "Deleting managed infrastructure is never an agent action."
 fi
 
 # --- Credential exfiltration shapes -----------------------------------------

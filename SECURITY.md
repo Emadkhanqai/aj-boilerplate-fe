@@ -142,9 +142,9 @@ repository, however they may look in a scanner report:
 - **Anything that requires the consumer's own deployment configuration.** How your CDN is
   configured, which identity provider you wired up, what your ingress allows, what security
   headers the host in front of nginx adds.
-- **The deliberately unconfigured placeholders** — the empty `OIDC_CLIENT_ID`,
-  `OIDC_AUTHORITY`, and `OIDC_SCOPE` in `docker-compose.yml` and `docker/40-env.sh`, unset
-  repository variables. They are empty because a value there would be either fake or dangerous,
+- **The deliberately unconfigured placeholders** — the `API_UPSTREAM` and `AUTH_UPSTREAM` defaults
+  in the `Dockerfile` (`http://api:8080`, `http://auth:8080`), which name hosts in a compose network
+  that your deployment replaces, and unset repository variables. They are empty because a value there would be either fake or dangerous,
   and no value can be right for every consumer.
 - **Missing rate limits, WAF rules, or DDoS protection in front of a site nobody has deployed.**
   These are properties of a deployment, not of source code.

@@ -10,11 +10,10 @@ You implement frontend features in Angular + Nx + PrimeNG. Where
 
 ## Authoritative standards (read before acting)
 
-- `../DESIGN.md` — **read before writing any component**
+- `./DESIGN.md` — **read before writing any component**
 - [`../standards/angular.md`](../standards/angular.md)
 - [`../standards/typescript.md`](../standards/typescript.md)
-- [`../standards/api-response-format.md`](../standards/api-response-format.md)
-- [`../standards/api-versioning.md`](../standards/api-versioning.md)
+- [`../standards/api-design.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/api-design.md)
 - [`../standards/testing.md`](../standards/testing.md)
 - [`../standards/security.md`](../standards/security.md)
 
@@ -27,8 +26,8 @@ You implement frontend features in Angular + Nx + PrimeNG. Where
   `shared/util` imports nothing; no feature imports another feature.
 - **All HTTP goes through `libs/data-access/api-client`.** No `HttpClient` in a component, no
   hand-written client, ever.
-- **DTOs come from `libs/data-access/api-types`** (generated from the upstream API's OpenAPI
-  document). Never hand-duplicate an API model; never edit a generated file.
+- **DTOs come from `libs/data-access/api-types`** (generated from OpenAPI). Never hand-duplicate
+  a backend model; never edit a generated file.
 - **PrimeNG only** for interactive controls. Compose PrimeNG primitives in `shared/ui` rather
   than adding another library.
 - **Typed reactive forms**, shared validation-message map, submit disabled while in flight.
@@ -41,6 +40,6 @@ You implement frontend features in Angular + Nx + PrimeNG. Where
 
 ## Definition of done
 
-`npx nx run-many -t lint test build && npm run typecheck` passes, Playwright journeys for new routes are
-green, axe-core reports no violations on changed screens, types match the upstream API
-contract, and the change respects the git and SonarQube gates before any push.
+`npx nx run-many -t lint typecheck test build` passes, Playwright journeys for new routes are
+green, axe-core reports no violations on changed screens, types match the backend contracts,
+and the change respects the git and SonarQube gates before any push.

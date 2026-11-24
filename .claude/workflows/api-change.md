@@ -1,54 +1,56 @@
 # Workflow: API Change
 
-> **Model routing (do first):** see [`../model-routing.md`](../model-routing.md). Reacting to a
-> routine additive change → workhorse tier; absorbing a breaking contract change → frontier
-> tier.
+> **Model routing (do first):** see [`../model-routing.md`](../model-routing.md). API
+> *implementation* → workhorse tier; a breaking *contract/versioning* decision → frontier tier.
 
-The **upstream API's** OpenAPI document changed. This workflow is how this frontend-only repo
-absorbs that change safely, rather than drifting from the contract it depends on.
+Changing the API surface (new endpoint, changed DTO, new version). Keeps contracts safe and
+the frontend in lockstep.
 
 ## 1. Classify the change
 
-- **Additive / backward-compatible** (new endpoint, new *optional* field, new enum member) →
-  regenerate and consume; no version bump needed on this side.
-- **Breaking** (a field removed or renamed, a type narrowed, an optional field made required, a
-  status-code meaning changed, a `code` value changed) → this app must move its callers to the
-  new API version deliberately. Record the decision as an ADR in `docs/adr/` — never follow a
-  moved contract silently
-  ([`../standards/api-versioning.md`](../standards/api-versioning.md)).
+- **Additive / backward-compatible** (new endpoint, new *optional* field) → stays in the
+  current version.
+- **Breaking** (remove or rename a field, tighten validation, change a type, change status-code
+  semantics, change the auth requirement) → **a new major version**, `/api/v2/...`. Never break
+  a contract silently ([`../standards/api-versioning.md`](../standards/api-versioning.md)).
+- **Any endpoint an external consumer already depends on is a published contract.** Treat a
+  change to it as breaking by default, and record the decision as an ADR in `docs/adr/`.
 
-## 2. Regenerate the contract
+## 2. Implement
 
-Run [`/sync`](../commands/sync.md):
+- Update the Contracts DTOs; keep the **`ApiResponse<T>`** envelope
+  ([`../standards/api-response-format.md`](../standards/api-response-format.md)).
+- **Never bind EF Core entities**; map DTO → command explicitly (mass-assignment safe).
+- Version the route; mark a superseded version deprecated and emit `Deprecation` / `Sunset`
+  headers.
+- Add or adjust **FluentValidation**; return errors in `errors[]` with a stable `code`.
+- Pick the status code deliberately from the table in
+  [`../standards/api-response-format.md`](../standards/api-response-format.md) — including the
+  hide-as-404, 409-for-optimistic-concurrency, and 410-vs-404 conventions.
 
-```bash
-npm run generate:api        # openapi-typescript against the upstream OpenAPI document
-```
+## 3. Document (OpenAPI)
 
-Refresh the committed OpenAPI snapshot in `docs/api/` so the contract change is visible in the
-diff.
+Document the endpoint, the request/response models, **every** error response and its `code`,
+the auth requirement, and the version group
+([`../standards/swagger-openapi.md`](https://github.com/Emadkhanqai/aj-boilerplate-fs/blob/main/.claude/standards/swagger-openapi.md)). Refresh the committed
+snapshot in `docs/api/` so the contract change shows up in the diff.
 
-## 3. Fix the fallout
+## 4. Sync frontend types
 
-- **Remove any hand-written type or client that the generated output now covers.**
-  Hand-written HTTP clients and hand-copied DTOs are prohibited; they are contract drift
-  waiting to happen.
-- A type error after regeneration is the point of the exercise — fix the call site in
-  `libs/data-access/api-client` and the feature code, never cast it away.
-- Confirm every call site still uses a **versioned** endpoint (`/api/v1/...`) and unwraps the
-  **`ApiResponse<T>`** envelope centrally
-  ([`../standards/api-response-format.md`](../standards/api-response-format.md)) — including
-  handling for 401 (session expiry), 403 (access-denied), 404, and the **409 stale-`rowVersion`
-  conflict** wherever the changed shape carries one.
+Run [`/sync`](../commands/sync.md) to regenerate `libs/data-access/api-types`. Remove any
+now-duplicated hand-written type or client, and update callers to the versioned endpoint. A
+type error after regeneration is the point of the exercise — fix the call site, never cast it
+away.
 
-## 4. Test
+## 5. Test
 
-Update the affected unit and component tests for the new shape, and add a case for any new
-error `code` the endpoint can now return. Add or update the Playwright journey if the change
-affects a route's behaviour.
+Integration-test the new or changed endpoint, including the validation path (400), the
+authorization path (403/404), and the concurrency path (409) where applicable. Update the
+architecture tests if a DTO shape guarantee changed.
 
-## 5. Review & gate
+## 6. Review & gate
 
 [`/review`](../commands/review.md), then
-[`pre-push-quality-gate.md`](pre-push-quality-gate.md). Confirm there is no leftover
-hand-written duplicate of the regenerated types. **No push without approval.**
+[`pre-push-quality-gate.md`](pre-push-quality-gate.md). Confirm there is no silent contract
+break and that deprecated versions still respond within their window. **No push without
+approval.**

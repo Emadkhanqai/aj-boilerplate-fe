@@ -12,20 +12,23 @@ default branch — so no step below names a branch or a pull request.
 
 ## Steps
 
-1. Build coverage input: `npx nx run-many -t test --coverage`.
-2. Run the scanner (plain `sonar-scanner` CLI against the project key in
-   `sonar-project.properties`):
+1. Ensure the solution builds so the scanner has fresh analysis input.
+2. Run the scanner:
    ```bash
-   sonar-scanner \
-     -Dsonar.projectKey="$SONAR_PROJECT_KEY" \
-     -Dsonar.host.url="$SONAR_HOST_URL" \
-     -Dsonar.token="$SONAR_TOKEN" \
-     -Dsonar.sources=apps,libs \
-     -Dsonar.javascript.lcov.reportPaths='coverage/*/lcov.info'
+   dotnet sonarscanner begin \
+     /k:"$SONAR_PROJECT_KEY" \
+     /d:sonar.host.url="$SONAR_HOST_URL" \
+     /d:sonar.token="$SONAR_TOKEN" \
+     /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
+
+   dotnet build --no-incremental
+   dotnet test --collect:"XPlat Code Coverage"
+
+   dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
    ```
    Never add `sonar.branch.name` or `sonar.pullrequest.*` — those need Developer Edition or
-   above. See [`../standards/sonarqube.md`](../standards/sonarqube.md) for the exact
-   invocation and the coverage report path.
+   above. For the TypeScript half, use the plain `sonar-scanner` CLI with its own project key;
+   see [`../standards/sonarqube.md`](../standards/sonarqube.md).
 3. Read the results over the SonarQube MCP:
    - `get_project_quality_gate_status`
    - `search_sonar_issues_in_projects` filtered to `BLOCKER,CRITICAL,MAJOR`

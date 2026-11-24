@@ -1,8 +1,7 @@
 # Session handoffs
 
 Files in this directory are written automatically by the **`session-handoff` hook**
-([`.claude/hooks/session-handoff.sh`](../../.claude/hooks/session-handoff.sh)), which runs on
-Claude Code's `Stop` event — that is, when a session ends.
+(`.claude/hooks/`), which runs on Claude Code's `Stop` event — that is, when a session ends.
 
 Each handoff is one file, `<session>.md`, recording what that session did.
 
@@ -23,8 +22,7 @@ a colleague taking over mid-task.
 - The state at the end: green, red, or mid-task
 - Decisions taken during the session, and options considered and rejected
 - What is left, and the obvious next step
-- Any drift it noticed — [`CLAUDE.md`](../../CLAUDE.md), [`DESIGN.md`](../../DESIGN.md), or an
-  [ADR](../adr/README.md) that no longer matches the code
+- Any drift it noticed — `CLAUDE.md` or an ADR that no longer matches the code
 
 The hook **reports** drift. It never edits code and never blocks. If it cannot run — because a
 tool is missing or a command failed — it degrades to a plain reminder rather than failing the
@@ -47,10 +45,10 @@ Newest first, when you are picking up work someone else — or a previous sessio
 ls -lt docs/handoff/
 ```
 
-If a handoff contradicts [`CLAUDE.md`](../../CLAUDE.md) or an [ADR](../adr/README.md), `CLAUDE.md`
-and the ADR win. A handoff is a record of a moment, not a statement of the current convention. If
-the contradiction means the documentation is out of date, fix the documentation — that is
-condition 5 of [the Definition of Done](../definition-of-done.md).
+If a handoff contradicts `CLAUDE.md` or an ADR, `CLAUDE.md` and the ADR win. A handoff is a
+record of a moment, not a statement of the current convention. If the contradiction means the
+documentation is out of date, fix the documentation — that is condition 4 of
+[the Definition of Done](../definition-of-done.md).
 
 ## What must never be in here
 

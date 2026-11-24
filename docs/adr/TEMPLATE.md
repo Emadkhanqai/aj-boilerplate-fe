@@ -5,15 +5,14 @@
 **Deciders:** <names>
 **Supersedes:** — | [ADR-ZZZZ](ZZZZ-....md)
 
-> One file per decision. Number them sequentially: `0005-short-slug.md`. Never rewrite history
+> One file per decision. Number them sequentially: `0008-short-slug.md`. Never rewrite history
 > — a decision that turned out wrong gets a *new* ADR that supersedes it, and this one is marked
 > `Superseded`. An ADR records why a choice was made at a point in time; that record stays true
 > even when the choice stops being.
 >
-> Write an ADR when a decision is expensive to reverse, affects more than one team or crosses a
-> library boundary, constrains future work, or when you can already imagine someone asking "why
-> on earth is it like this?" six months from now. Do not write one for a choice a single pull
-> request can undo.
+> Write an ADR when a decision is expensive to reverse, affects more than one team or layer,
+> constrains future work, or when you can already imagine someone asking "why on earth is it
+> like this?" six months from now. Do not write one for a choice a single pull request can undo.
 
 ---
 

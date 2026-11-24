@@ -10,12 +10,15 @@ slash-command form is [`/review`](../commands/review.md); the agent form is
 ## Checklist
 
 **Architecture**
-- [ ] Nx module boundaries respected: `feature-*` → `data-access` / `shared` / `auth`;
-      `shared/util` imports nothing; no feature imports another feature.
+- [ ] Backend dependency directions correct (Domain → nothing; Application → Domain;
+      Infrastructure → Application + Domain; Api → Application + Infrastructure + Contracts;
+      Contracts = DTOs only).
+- [ ] Frontend Nx module boundaries respected; `shared/util` imports nothing; no feature
+      imports another feature.
 
 **Standards**
 - [ ] Matches the relevant files in [`../standards/`](../standards/).
-- [ ] No `any`; strict TypeScript respected.
+- [ ] No `any` (TypeScript); nullable enabled and warnings-as-errors respected (C#).
 - [ ] Components under ~300 lines; standalone + OnPush + signals + `inject()`.
 
 **Correctness**
@@ -24,28 +27,33 @@ slash-command form is [`/review`](../commands/review.md); the agent form is
 - [ ] State transitions guarded; illegal transitions rejected.
 
 **Security**
-- [ ] Role-aware UI backed by a real server-side check — never the only gate on an action.
-- [ ] No restricted field rendered or logged client-side.
-- [ ] No secrets, no real hostnames, or credentials.
-- [ ] Errors render a plain message; no internal detail, stack trace, or raw payload leaks to
-      the UI.
+- [ ] Deny-by-default policy on every endpoint.
+- [ ] Object ownership validated **after** loading the resource (IDOR/BOLA).
+- [ ] Restricted fields removed by **DTO projection**, not hidden in the UI — with a test
+      proving the field is absent from the serialized payload.
+- [ ] No secrets, no real hostnames, project ids, or credentials.
+- [ ] Errors leak no stack trace, SQL, or internal detail.
 
 **API contract**
-- [ ] Versioned endpoint (`/api/v1/...`); `ApiResponse<T>` envelope unwrapped centrally with
-      `traceId` surfaced on error.
-- [ ] Correct handling per status code, including 401 (session expiry), 403 (access-denied),
-      404, and the **409 stale-`rowVersion` conflict**.
-- [ ] Generated types (`libs/data-access/api-types`) current with the upstream OpenAPI
-      document; the `docs/api/` snapshot updated if it changed.
+- [ ] Versioned route; `ApiResponse<T>` envelope with `traceId`.
+- [ ] Correct status code per the table (hide-as-404, 409-for-concurrency, 410-vs-404).
+- [ ] OpenAPI and the `docs/api/` snapshot updated; generated frontend types regenerated.
+
+**Data**
+- [ ] Migration present, business-named, hand-reviewed, and **not** an edit to an applied one.
+- [ ] `decimal` with explicit precision for money; UTC timestamps; explicit string lengths.
+- [ ] `AsNoTracking` on reads; pagination with a server-side cap; no N+1.
+- [ ] Concurrency token where concurrent edits are possible.
 
 **Forbidden patterns**
-- [ ] No hand-written HTTP client, no hand-duplicated DTO.
+- [ ] No `EnsureCreated`, no manual DDL.
+- [ ] No hand-written frontend HTTP client, no hand-duplicated DTO.
 - [ ] No native HTML control where PrimeNG is required.
 - [ ] No `bypassSecurityTrust*` / `innerHTML` on user content.
 
 **Tests**
-- [ ] New and changed behaviour covered.
-- [ ] A negative role/capability test exists.
+- [ ] New and changed behaviour covered; architecture tests updated.
+- [ ] A negative authorization test exists.
 - [ ] Playwright journey and axe-core run for any new route.
 
 ## Output
