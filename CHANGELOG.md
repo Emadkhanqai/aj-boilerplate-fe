@@ -74,7 +74,7 @@ Nothing yet.
 
 ## [1.1.0] — 2026-12-31
 
-Derived from `aj-boilerplate-fs` v1.1.0 (`16e1edf`). **The full CI suite now runs on your commit before you open a pull
+Derived from `aj-boilerplate-fs` v1.1.0 (`b4a97d3`). **The full CI suite now runs on your commit before you open a pull
 request, and every build carries a version, shown in the footer.** The agent harness gains working
 standards, a read-only verifier and a tracker agent. No application code you wrote has to change; read
 *Breaking* and *Upgrade steps* before you take it.
