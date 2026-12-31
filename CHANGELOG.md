@@ -74,7 +74,7 @@ Nothing yet.
 
 ## [1.1.0] — 2026-12-31
 
-Derived from `aj-boilerplate-fs` v1.1.0 (`b4a97d3`). **The full CI suite now runs on your commit before you open a pull
+Derived from `aj-boilerplate-fs` v1.1.0 (`eb0f243`). **The full test suite now runs on your commit before you open a pull
 request, and every build carries a version, shown in the footer.** The agent harness gains working
 standards, a read-only verifier and a tracker agent. No application code you wrote has to change; read
 *Breaking* and *Upgrade steps* before you take it.
@@ -96,8 +96,9 @@ standards, a read-only verifier and a tracker agent. No application code you wro
 
 ### Added
 
-- **`eng/verify.sh` and the `Verify` workflow.** The whole of CI runs on one exact commit, on a temporary
-  branch, before it is proposed. No run at all is a failure. A pull request with exactly the verified
+- **`eng/verify.sh` and the `Verify` workflow.** The build, test and audit workflows run on one exact commit, on a
+  temporary branch, before it is proposed. It does not run `supply-chain.yml`, whose container
+  image scan runs on the pull request. No run at all is a failure. A pull request with exactly the verified
   content does not run its build and tests again.
 - **`VERSION`**, the only place the version is written, and a guard that refuses another commit under a
   version that is already tagged.
@@ -107,7 +108,7 @@ standards, a read-only verifier and a tracker agent. No application code you wro
 - **A read-only verifier agent**, and skills for the acceptance-criteria gate, a tracker agent and its
   progress report. The tracker agent does nothing until you fill in its config.
 - **`scripts/promotion-gap.py`**, which lists what is on one environment and not yet on the next, from a
-  config file you write.
+  config file you write. That file and the tracker agent's are ignored by git, because they name your projects.
 - **Tests for the hooks and scripts**, run in CI by the new `Release tooling` workflow.
 - [ADR-0013](docs/adr/0013-full-suite-before-landing-and-promotion-by-digest.md) and
   [docs/ci-gate-and-releases.md](docs/ci-gate-and-releases.md). The next free ADR number is `0014`.
