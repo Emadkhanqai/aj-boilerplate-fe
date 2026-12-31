@@ -5,7 +5,7 @@
     "token, project key, or hostname into this file.",
     "",
     "Required environment variables, set per developer, never committed:",
-    "  SONAR_HOST_URL, SONAR_TOKEN            - the SonarQube gate",
+    "  SONAR_HOST_URL, SONAR_TOKEN            - SonarQube (optional)",
     "  CONTEXT7_API_KEY                       - Context7 documentation lookup",
     "",
     "SonarQube here is the free Community Build: it analyses the default branch only.",

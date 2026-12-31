@@ -84,7 +84,7 @@ to all four):
 6. **Auth provider** — outside Al Jazeera USP keep `AUTH_PROVIDER=embedded` and deploy the Auth
    service from `aj-boilerplate-be`; inside USP set `usp`. See
    [docs/auth/setup.md](docs/auth/setup.md).
-7. **Docs** — replace `README.md` and continue the ADR series at `0013` (keep ours as `0001`–`0012`
+7. **Docs** — replace `README.md` and continue the ADR series at `0014` (keep ours as `0001`–`0013`
    history or delete them).
 
 ## Stack
@@ -219,7 +219,16 @@ npm run generate:api                  # regenerate generated.ts from docs/api/op
 - Generated API types match the current OpenAPI document (regenerate, commit the diff).
 - All four view states handled; keyboard-navigable; axe suite green.
 - No `any`, no duplicated DTOs, no secrets.
+- `npm run typecheck` passes. It does not read spec files or inline templates; the build covers templates.
 - **Nothing is pushed without explicit approval.**
+
+Locally, `/qa` runs the fast checks and only the slow tests the change affects. The full suite runs in CI on
+the exact commit: `eng/verify.sh <sha>` pushes it to a temporary branch and waits for
+`.github/workflows/verify.yml`. That is a push, so it needs approval too.
+
+`VERSION` is the only place the version is written, and the footer shows it. This repository has no deploy
+workflow: **whatever builds the image must call `eng/release-version-guard.sh`** and pass the `RELEASE_*`
+build arguments ([how](docs/ci-gate-and-releases.md#2-the-version)).
 
 ## Adding a feature library
 
@@ -237,11 +246,10 @@ lazy route in `apps/web/src/app/app.routes.ts`, and add a nav entry in
 1. **No secrets in context.** See the rule at the top of this file.
 2. **Never `git push` without explicit human approval**, on any branch, to any remote, every time.
    Committing is fine; pushing is a human decision.
-3. **The quality gate runs before any push is proposed.** Zero new Blocker, Critical, or Major
-   SonarQube findings; ≥80% coverage on new code. The gate targets **SonarQube Community Build**:
-   one project, one branch, no branch analysis and no pull-request decoration — never pass
-   `sonar.branch.name`, `sonar.pullrequest.*`, or a `branch`/`pullRequest` MCP argument. See
-   [`.claude/standards/sonarqube.md`](.claude/standards/sonarqube.md).
+3. **Two gates, in order.** Fast checks and affected tests pass locally before a push is proposed;
+   the full suite passes in CI on that exact commit before it lands. No red check is pushed past, and
+   a green is quoted only from a gate you have seen fail. SonarQube is optional (`SONAR_GATE=1`, or on
+   request). See `.claude/standards/git-approval-policy.md` and `testing.md`.
 4. **The build is clean.** `npx nx build web` with no warnings; a lint error is a failure.
 5. **Respect the module-boundary rule.** If a change needs to break it, the design is wrong.
 6. **PrimeNG only**; **generated types only** for API contracts.
@@ -254,6 +262,17 @@ lazy route in `apps/web/src/app/app.routes.ts`, and add a nav entry in
     the generated types.
 11. **Classify the task and state the model tier before the first tool call** (policy:
     [`.claude/model-routing.md`](.claude/model-routing.md)).
+12. **"Done" means proven end to end.** Each acceptance criterion has its own evidence, taken on the
+    deployed environment by following the criterion's own scenario. Anything less is reported in those
+    words, and the report says what was not checked. See `.claude/standards/done-and-evidence.md`.
+13. **Questions are checked before they are asked.** An independent agent first tries to answer them
+    from the records and the code. A business question is asked in one place, and work that waits for
+    its answer does not go to the shared environment. See `.claude/standards/asking-questions.md`.
+14. **Business rulings live in the repository**, recorded in the same change that implements them. A
+    change to live data is checked independently and confirmed by the named business owner before and
+    after. See `.claude/standards/business-rules.md`.
+15. **Releases are numbered, and production runs the build staging approved.** Never rebuilt. See
+    `.claude/standards/releases.md`.
 
 ## Where to look next
 
@@ -261,6 +280,10 @@ lazy route in `apps/web/src/app/app.routes.ts`, and add a nav entry in
 |---|---|
 | Sign-in: overview, setup, troubleshooting, contract | [docs/auth/](docs/auth/README.md) |
 | Deeper standards (one file per topic) | [`.claude/standards/`](.claude/standards/) |
+| Push approval, local checks and the CI run | `.claude/standards/git-approval-policy.md` |
+| The CI gate, versions and releases | [docs/ci-gate-and-releases.md](docs/ci-gate-and-releases.md) · `.claude/standards/releases.md` |
+| Done and evidence · asking questions · business rules | `.claude/standards/done-and-evidence.md` · `asking-questions.md` · `business-rules.md` |
+| Skills: acceptance-criteria gate, tracker agent | `.claude/skills/` |
 | Angular and component rules | [`.claude/standards/angular.md`](.claude/standards/angular.md) |
 | The API contract this app consumes | [docs/api/README.md](docs/api/README.md) |
 | Every library and why each boundary exists | [docs/architecture.md](docs/architecture.md) |

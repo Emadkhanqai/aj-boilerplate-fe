@@ -122,11 +122,13 @@ Details: [docs/auth/README.md](docs/auth/README.md), the
 │   ├── shared/ui · shared/util · shell · feature-items (sample)
 ├── docker/              nginx profiles (embedded | usp | dev) and the start-up scripts
 ├── Dockerfile · docker-compose.yml
-├── scripts/             generate-api.mjs: generates api-types from the committed OpenAPI document
+├── scripts/             generate-api.mjs: generates api-types from the committed OpenAPI document · promotion-gap.py
 ├── docs/                auth/ · adr/ · api/ (committed openapi.json) · architecture.md · workflow.md ...
+├── eng/                 the CI gate and the version scripts (docs/ci-gate-and-releases.md)
+├── VERSION              the version, and the only place it is written
 ├── DESIGN.md            the visual contract: fill it in before any UI work
 ├── .claude/             agents, commands, hooks, standards, templates
-└── .github/workflows/   frontend-ci · supply-chain
+└── .github/workflows/   frontend-ci · verify · release-tooling · supply-chain
 ```
 
 ## Common tasks
@@ -166,6 +168,22 @@ set your roles, point `docs/api/openapi.json` at your API, copy then delete `fea
 
 ## CI configuration
 
+**Before you open a pull request, run `eng/verify.sh`.** It runs the full CI on your exact commit and says
+whether it passed. It pushes a temporary branch, so it needs the same approval as a push. See
+[docs/ci-gate-and-releases.md](docs/ci-gate-and-releases.md).
+
+**This repository has no deploy workflow.** Whatever builds your image must call the version guard first and
+pass the release values, or the footer says "Local build":
+
+```bash
+bash eng/release-version-guard.sh "$(cat VERSION)" "$(git rev-parse HEAD)"
+docker build \
+  --build-arg RELEASE_VERSION="$(cat VERSION)" \
+  --build-arg RELEASE_BUILD=<your pipeline's run number> \
+  --build-arg RELEASE_COMMIT="$(git rev-parse --short=7 HEAD)" \
+  --tag <registry>/web:<commit> .
+```
+
 [`.github/workflows/frontend-ci.yml`](.github/workflows/frontend-ci.yml) needs the following
 repository settings. They are **not** included, and the SonarQube job skips itself until you provide
 them.
@@ -177,7 +195,7 @@ them.
 | `SONAR_TOKEN` | secret | SonarQube analysis token |
 | `GITLEAKS_LICENSE` | secret | Optional. Only for organisation-owned **private** repositories. |
 
-SonarQube here is the free **Community Build**: default branch only, no pull-request decoration. See
+SonarQube is optional. It is set up for the free **Community Build**: default branch only, no pull-request decoration. See
 [`.claude/standards/sonarqube.md`](.claude/standards/sonarqube.md).
 
 ## Contributing
